@@ -351,7 +351,7 @@ function paintHelper() {
   const lost = on && locState === 'missing', finding = on && locState === 'finding';
   if (lost) b.className += ' old';
   b.textContent = on ? (helper.busy ? '● Claude Code · working' : helperOld() ? '● Claude Code · update' : lost ? '⚠ Claude Code · project not found' : finding ? '● Claude Code · finding project…' : '● Claude Code') : '○ Claude chat';
-  b.title = helperOld() ? `Planner Helper ${helper.helper} is old: it can't find projects outside its folder by itself or use the model and effort you pick beside Revise. Click to copy the update command (run it once; after that it updates itself).`
+  b.title = helperOld() ? `Planner Helper ${helper.helper} is old: it can't find projects outside its folder by itself or use the model and effort you pick beside Revise. Click to copy the update command.`
     : lost ? `Claude Code could not find "${fh && fh.name}" in ${(helper.roots || [helper.root]).join(' or ')}. Requests for this project go to the Claude chat. Move the project into one of those folders, or click to copy the setup command and pick its folder.`
     : finding ? 'Claude Code is finding this project on your computer (only the first time for each project).'
     : on ? `Claude Code on this computer does your requests (Planner Helper ${helper.helper}). Projects folder: ${helper.root}`
