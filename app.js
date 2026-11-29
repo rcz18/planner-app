@@ -92,7 +92,7 @@ async function save(request) {
 async function saveAs(request) {
   if (!P) return false;
   try { const h = await window.showSaveFilePicker({ id: 'planner', suggestedName: (P.name || 'project').replace(/[\\/:*?"<>|·]+/g, '-').replace(/\s+/g, ' ').trim() + '.planner', types: TYPES });
-    fh = h; if (request) lastRequest = request; await writeFile(h, serialize(request)); savedSig = sig(); brandBase = JSON.stringify(P.brand || null); await addRecent(h); paintTitle(); status('Saved ' + h.name + ' ✓'); return true;
+    const newFile = !fh || fh.name !== h.name; fh = h; if (newFile) setTimeout(helperLocate, 0); if (request) lastRequest = request; await writeFile(h, serialize(request)); savedSig = sig(); brandBase = JSON.stringify(P.brand || null); await addRecent(h); paintTitle(); status('Saved ' + h.name + ' ✓'); return true;
   } catch (e) { if (e?.name !== 'AbortError') status('Could not save: ' + (e?.message || e)); return false; }
 }
 async function openPicker() {
@@ -163,7 +163,7 @@ async function load(data) {
   P = data; Object.keys(orig).forEach(k => delete orig[k]); brandBase = JSON.stringify(P.brand || null); closeBrand();
   P.sequences.forEach(s => { orig[s.id] = JSON.parse(JSON.stringify(s.beats)); });
   savedSig = sig();
-  $('#start').hidden = true; $('#work').hidden = false; $('#renderBtn').hidden = false; $('#applyAllBtn').hidden = false; $('#brandBtn').hidden = false; paintBrandBtn(); helperPing();
+  $('#start').hidden = true; $('#work').hidden = false; $('#renderBtn').hidden = false; $('#applyAllBtn').hidden = false; $('#brandBtn').hidden = false; paintBrandBtn(); helperPing().then(helperLocate);
   Object.keys(hist).forEach(k => delete hist[k]); Object.keys(redo).forEach(k => delete redo[k]); Object.keys(last).forEach(k => delete last[k]);
   paintTitle();
   await switchSeq((P.current && P.sequences.find(s => s.id === P.current)) ? P.current : P.sequences[0].id);
@@ -325,15 +325,35 @@ const SETUP_CMD = IS_MAC ? 'curl -fsSL https://raw.githubusercontent.com/rcz18/p
 let helper = null, helperJobT = null;
 const hfetch = (p, o = {}) => fetch(HELPER + p, { cache: 'no-store', targetAddressSpace: 'loopback', ...o });
 async function helperPing() {
+  const was = !!(helper && helper.claude);
   try { const r = await hfetch('/status'); helper = r.ok ? await r.json() : null; } catch (e) { helper = null; }
   if (helper && helper.queue && !hqT) watchQueue();
+  if (!was && helper && helper.claude) helperLocate();   // just connected: find the open project right away
   paintHelper(); return helper;
 }
+/* every project connects by itself: as soon as one is opened (or the helper comes up), the helper finds its file in the background,
+   so Revise / Apply go straight to Claude Code instead of the chat. Checked again every 20 s while the helper is not running. */
+let locState = null, locKey = '', locT = null;
+async function helperLocate() {
+  clearTimeout(locT);
+  if (!P || !fh || !(helper && helper.claude && helper.locate)) { locState = null; paintHelper(); return; }
+  const key = fh.name + '|' + P.id; if (key !== locKey) { locKey = key; locState = 'finding'; paintHelper(); }
+  try { const r = await hfetch('/locate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file: fh.name, project: P.id }) });
+    const j = await r.json(); if (key !== locKey) return; locState = j.state || null; helper.found = j.file || null; helper.roots = j.roots || helper.roots;
+  } catch (e) { locState = null; }
+  paintHelper();
+  if (locState === 'finding') locT = setTimeout(helperLocate, 3000);
+}
+setInterval(() => { if (P && !(helper && helper.claude)) helperPing(); }, 20000);
 function paintHelper() {
   const b = $('#ccBadge'); if (!b) return; const on = !!(helper && helper.claude);
   b.hidden = !P; b.className = 'ccBadge' + (on ? ' on' : '') + (helperOld() ? ' old' : '');
-  b.textContent = on ? (helper.busy ? '● Claude Code · working' : helperOld() ? '● Claude Code · update' : '● Claude Code') : '○ Claude chat';
-  b.title = helperOld() ? `Planner Helper ${helper.helper} is old: it can't use the model and effort you pick beside Revise. Click to copy the update command.`
+  const lost = on && locState === 'missing', finding = on && locState === 'finding';
+  if (lost) b.className += ' old';
+  b.textContent = on ? (helper.busy ? '● Claude Code · working' : helperOld() ? '● Claude Code · update' : lost ? '⚠ Claude Code · project not found' : finding ? '● Claude Code · finding project…' : '● Claude Code') : '○ Claude chat';
+  b.title = helperOld() ? `Planner Helper ${helper.helper} is old: it can't find projects outside its folder by itself or use the model and effort you pick beside Revise. Click to copy the update command (run it once; after that it updates itself).`
+    : lost ? `Claude Code could not find "${fh && fh.name}" in ${(helper.roots || [helper.root]).join(' or ')}. Requests for this project go to the Claude chat. Move the project into one of those folders, or click to copy the setup command and pick its folder.`
+    : finding ? 'Claude Code is finding this project on your computer (only the first time for each project).'
     : on ? `Claude Code on this computer does your requests (Planner Helper ${helper.helper}). Projects folder: ${helper.root}`
     : helper ? 'The Planner Helper is running but Claude Code is not installed. Click to copy the setup command again.'
     : 'Requests are copied for the Claude chat. Click to copy the setup command that lets Claude Code on this computer do them.';
@@ -341,7 +361,7 @@ function paintHelper() {
 /* Revise: which Claude does it. Claude Code on this computer runs with this model and effort (Planner Helper 1.3+); remembered on this computer */
 const CC_MODELS = { 'claude-opus-5-5': 'Opus 5.5', 'claude-fable-5-2': 'Fable 5.2' };
 const CC_EFFORTS = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra', max: 'Max' };
-const CC_MIN = '1.3.0';
+const CC_MIN = '1.4.0';
 const ccGet = (k, list, def) => { let v = null; try { v = localStorage.getItem(k); } catch (e) {} return v && list[v] ? v : def; };
 const ccSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 $('#ccModel').value = ccGet('planner.ccModel', CC_MODELS, 'claude-opus-5-5');
@@ -366,7 +386,7 @@ async function dispatch(line, names, cc) {
 }
 function sentText(mode, line, extra = '', cc = null) {
   if (mode === 'code') return `Claude Code${cc ? ' (' + esc(ccLabel(cc)) + ')' : ''} is on it ✓ ${extra} Watch the progress bar at the top; the tab updates by itself.`
-    + (cc && helperOld() ? `<br>⚠ Your Planner Helper (${esc(helper.helper)}) is old, so it used its own model and effort. Click the yellow <b>● Claude Code · update</b> badge at the top to update it.` : '');
+    + (cc && helper && helper.claude && !verAtLeast(helper.helper, '1.3.0') ? `<br>⚠ Your Planner Helper (${esc(helper.helper)}) is old, so it used its own model and effort. Click the yellow <b>● Claude Code · update</b> badge at the top to update it.` : '');
   return (mode === 'copied' ? 'Now paste in the Claude chat (' + (IS_MAC ? 'Cmd+V' : 'Ctrl+V') + ') and send.' : 'Now type in the Claude chat: <b>' + esc(line) + '</b>') + ' ' + extra
     + (cc ? ` In the chat, pick <b>${esc(CC_MODELS[cc.model] || cc.model)}</b> and effort <b>${esc(CC_EFFORTS[cc.effort] || cc.effort)}</b> first.` : '');
 }
@@ -830,7 +850,7 @@ function seqText(s) {
 }
 $('#ccBadge').onclick = async () => {
   await helperPing();
-  if (helper && helper.claude && !helperOld()) { status(`Claude Code is connected (Planner Helper ${helper.helper}). Projects folder: ${helper.root}`); return; }
+  if (helper && helper.claude && !helperOld() && locState !== 'missing') { status(`Claude Code is connected (Planner Helper ${helper.helper})` + (helper.found ? ` · this project: ${helper.found}` : '')); helperLocate(); return; }
   let copied = false; try { await navigator.clipboard.writeText(SETUP_CMD); copied = true; } catch (e) {}
   await ask((copied ? (helperOld() ? 'Update command copied. ' : 'Setup command copied. ') : '') + (helperOld() ? 'To update the Planner Helper (so Revise uses the model and effort you pick): ' : 'To let Claude Code on this computer do your requests: ') + (IS_MAC ? 'open Terminal (Cmd+Space → type Terminal), paste the command (Cmd+V)' : 'open PowerShell (Start → type PowerShell), paste the command (right-click)') + ' and press Enter. Then reload this page.\n\n' + SETUP_CMD, 'OK', 'Close');
 };
