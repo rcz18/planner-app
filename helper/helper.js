@@ -5,12 +5,24 @@
 'use strict';
 const http = require('http'), fs = require('fs'), fsp = fs.promises, path = require('path'), os = require('os'), { spawn, spawnSync } = require('child_process');
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const DIR = __dirname;
 const CFG_FILE = path.join(DIR, 'config.json');
 let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8').replace(/^\uFEFF/, '')); } catch (e) {}
 const PORT = +cfg.port || 47321;
 const ROOT = path.resolve(cfg.root || os.homedir());
+/* every place a project can live: the folder picked in setup, any extra cfg.roots, and the usual ones found on this computer
+   (Google Drive "My Drive/Video Production" on any drive letter, Documents/Planner App). Projects can sit in any of them. */
+function existingDir(p) { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } }
+function autoRoots() {
+  const out = [], home = os.homedir();
+  if (process.platform === 'win32') for (const L of 'DEFGHIJKLMNOPQRSTUVWXYZ') out.push(L + ':\\My Drive\\Video Production', L + ':\\Video Production');
+  out.push(path.join(home, 'Documents', 'Planner App'), path.join(home, 'Google Drive', 'My Drive', 'Video Production'), path.join(home, 'My Drive', 'Video Production'));
+  try { for (const d of fs.readdirSync(path.join(home, 'Library', 'CloudStorage'))) if (/^GoogleDrive/i.test(d)) out.push(path.join(home, 'Library', 'CloudStorage', d, 'My Drive', 'Video Production')); } catch (e) {}
+  return out;
+}
+const ROOTS = [...new Set([ROOT].concat(cfg.roots || [], autoRoots()).map(r => path.resolve(String(r))))].filter(existingDir);
+const inRoots = p => ROOTS.some(r => { const rel = path.relative(r, p); return rel && !rel.startsWith('..') && !path.isAbsolute(rel); });
 const ORIGINS = ['https://rcz18.github.io'].concat(cfg.origins || []);
 if (process.platform !== 'win32') {
   const extra = [cfg.claude && path.dirname(cfg.claude), path.dirname(process.execPath), path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].filter(Boolean);
@@ -34,35 +46,44 @@ const SKIP = new Set(['Adobe Premiere Pro Captured and Generated', 'Motion Graph
 const KNOWN_FILE = path.join(DIR, 'known.json');   // remembers where each project file lives, so a big Google Drive folder is not searched every time
 const known = new Map(Object.entries((() => { try { return JSON.parse(fs.readFileSync(KNOWN_FILE, 'utf8').replace(/^\uFEFF/, '')); } catch (e) { return {}; } })())); // "name|id" → path
 const saveKnown = () => { try { fs.writeFileSync(KNOWN_FILE, JSON.stringify(Object.fromEntries(known), null, 1)); } catch (e) {} };
+const locating = new Map();   // "name|id" → { state: 'finding'|'found'|'missing', path, promise, since }
+function locate(name, id) {   // starts (or joins) a background search; never throws
+  const key = name + '|' + id, cur = locating.get(key);
+  if (cur && (cur.state === 'finding' || cur.state === 'found' || Date.now() - cur.since < 60000)) return cur;
+  const st = { state: 'finding', path: null, since: Date.now() };
+  st.promise = findPlanner(name, id).then(p => { st.state = p ? 'found' : 'missing'; st.path = p; st.since = Date.now(); return p; }, e => { st.state = 'missing'; st.error = e.message; return null; });
+  locating.set(key, st); return st;
+}
 async function findPlanner(name, id) {
   const key = name + '|' + id, hit = known.get(key);
-  if (hit && await matches(hit, id)) return hit;
-  const found = [], t0 = Date.now(); let slow = false;
+  if (hit && inRoots(hit) && await matches(hit, id)) return hit;
+  const found = [], t0 = Date.now();
   async function walk(d, depth) {
-    if (depth > 7 || found.length > 20) return;
-    if (Date.now() - t0 > 90000) { slow = true; return; }
+    if (depth > 8 || found.length > 20 || Date.now() - t0 > 15 * 60000) return;
     let ents; try { ents = await fsp.readdir(d, { withFileTypes: true }); } catch (e) { return; }
+    for (const e of ents) if (e.isFile() && e.name === name) found.push(path.join(d, e.name));   // files here first, then the folders
     for (const e of ents) {
-      if (e.name.startsWith('.') || SKIP.has(e.name)) continue;
-      const p = path.join(d, e.name);
-      if (e.isDirectory()) await walk(p, depth + 1);
-      else if (e.name === name) found.push(p);
+      if (!e.isDirectory() || e.name.startsWith('.') || SKIP.has(e.name)) continue;
+      await walk(path.join(d, e.name), depth + 1);
+      if (found.length) { for (const f of found) if (await matches(f, id)) return; }   // stop as soon as the right file turns up
     }
   }
-  log('searching for', name, 'in', ROOT);
-  await walk(ROOT, 0);
-  log('search done', name, found.length, 'found', Math.round((Date.now() - t0) / 1000) + 's');
-  let best = null, bestT = 0;
-  for (const p of found) { if (!(await matches(p, id))) continue; const t = (await fsp.stat(p)).mtimeMs; if (t > bestT) { best = p; bestT = t; } }
-  if (best) { known.set(key, best); saveKnown(); }
-  else if (slow) throw Object.assign(new Error(`Searching ${ROOT} took too long and "${name}" was not found yet. Open the project file once more, then try again.`), { code: 504 });
-  return best;
+  for (const r of ROOTS) {
+    log('searching for', name, 'in', r);
+    await walk(r, 0);
+    log('search done', name, 'in', r, found.length, 'found', Math.round((Date.now() - t0) / 1000) + 's');
+    let best = null, bestT = 0;
+    for (const p of found) { if (!(await matches(p, id))) continue; const t = (await fsp.stat(p)).mtimeMs; if (t > bestT) { best = p; bestT = t; } }
+    if (best) { known.set(key, best); saveKnown(); return best; }
+    found.length = 0;
+  }
+  return null;
 }
 async function matches(p, id) {
   try { const fd = await fsp.open(p, 'r'); const b = Buffer.alloc(4096); await fd.read(b, 0, 4096, 0); await fd.close();
     const m = /"id"\s*:\s*"([^"]*)"/.exec(b.toString('utf8')); return !id || (m && m[1] === id); } catch (e) { return false; }
 }
-function projectRoot(file) { const d = path.dirname(file); return path.basename(d).toLowerCase() === 'planner app' ? path.dirname(d) : d; }
+function projectRoot(file) { const d = path.dirname(file); return ['planner app', 'projectfiles'].includes(path.basename(d).toLowerCase()) ? path.dirname(d) : d; }
 
 /* ---------- the queue: one job runs at a time, the rest wait their turn ---------- */
 let job = null, child = null, seq = 0;
@@ -111,20 +132,31 @@ async function enqueue({ file, project, command, request, model, effort }) {
   if (!/^\/planner(\s+[\w .,#&()'-]{1,80})?$/.test(command || '')) throw Object.assign(new Error('Only /planner requests can be run.'), { code: 400 });
   if (!/\.planner$/i.test(file || '') || /[\\/]/.test(file)) throw Object.assign(new Error('Bad project file name.'), { code: 400 });
   if (!findClaude()) throw Object.assign(new Error('Claude Code is not installed on this computer. Run the Planner Helper setup again.'), { code: 412 });
-  const pf = await findPlanner(file, project);
-  if (!pf) throw Object.assign(new Error(`Could not find "${file}" inside ${ROOT}. Is it in your projects folder?`), { code: 404 });
+  const loc = locate(file, project);
+  const pf = loc.state === 'found' ? loc.path : await Promise.race([loc.promise, new Promise(r => setTimeout(() => r(undefined), 15000))]);
+  if (pf === null) throw Object.assign(new Error(`Could not find "${file}" in ${ROOTS.join(' or ')}. Move it into one of those folders, or run the Planner Helper setup again and pick its folder.`), { code: 404 });
   const rq = request && typeof request === 'object' ? request : null;
   const jm = pickModel(model || (rq && rq.model)), je = pickEffort(effort || (rq && rq.effort));
-  const same = queue.find(q => q.file === pf && q.command === command);
+  const same = queue.find(q => (pf ? q.file === pf : q.name === file) && q.command === command);
   if (same) { if (jm) same.model = jm; if (je) same.effort = je; if (rq) same.request = rq; return { id: same.id, file: pf, position: queue.indexOf(same) + 1 + (child ? 1 : 0), queued: true }; }
   const p = parse(command);
-  const j = { id: ++seq, file: pf, command, request: rq, model: jm, effort: je, ...p, state: 'queued', step: 'Waiting in line', pct: 0, steps: [], lines: [], queuedAt: new Date().toISOString(), result: null };
+  const j = { id: ++seq, file: pf || null, name: file, ready: pf ? null : loc.promise, command, request: rq, model: jm, effort: je, ...p, state: 'queued', step: pf ? 'Waiting in line' : 'Finding the project file…', pct: 0, steps: [], lines: [], queuedAt: new Date().toISOString(), result: null };
   queue.push(j); log('queued', j.id, command, '(' + queue.length + ' waiting)');
   setImmediate(next);
   return { id: j.id, file: pf, position: queue.indexOf(j) + 1 + (child ? 1 : 0), queued: !!child };
 }
+let waitingFile = false;
 function next() {
-  if (child || !queue.length) return;
+  if (child || waitingFile || !queue.length) return;
+  const head = queue[0];
+  if (!head.file) {   // its project file is still being looked for: wait for that, then go on
+    waitingFile = true; head.step = 'Finding the project file…';
+    head.ready.then(p => { waitingFile = false;
+      if (p) { head.file = p; head.step = 'Waiting in line'; }
+      else { queue.splice(queue.indexOf(head), 1); head.state = 'error'; head.step = `Could not find "${head.name}" in ${ROOTS.join(' or ')}`; finish(head); return; }
+      setImmediate(next); });
+    return;
+  }
   const j = queue.shift(); job = j;
   const claude = findClaude(); if (!claude) { j.state = 'error'; j.step = 'Claude Code is not installed'; finish(j); return; }
   const cwd = projectRoot(j.file);
@@ -194,7 +226,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && url.pathname === '/status') {
       const claude = findClaude();
-      return reply(res, origin, 200, { ok: true, helper: VERSION, claude: !!claude, root: ROOT, busy: !!child, queued: queue.length, queue: true, platform: process.platform,
+      return reply(res, origin, 200, { ok: true, helper: VERSION, claude: !!claude, root: ROOT, roots: ROOTS, locate: true, busy: !!child, queued: queue.length, queue: true, platform: process.platform,
         loggedIn: (fs.existsSync(path.join(os.homedir(), '.claude', '.credentials.json')) || process.platform === 'darwin') ? true : null });
     }
     if (req.method === 'GET' && url.pathname === '/job') return reply(res, origin, 200, snapshot());
@@ -204,6 +236,13 @@ const server = http.createServer(async (req, res) => {
       let body = ''; for await (const c of req) { body += c; if (body.length > 400000) break; }
       const r = await enqueue(JSON.parse(body || '{}'));
       return reply(res, origin, 200, { ok: true, ...r });
+    }
+    if (req.method === 'POST' && url.pathname === '/locate') {   // the app asks this as soon as a project is opened, so Revise never waits for a search
+      let body = ''; for await (const c of req) { body += c; if (body.length > 2000) break; }
+      const { file, project } = JSON.parse(body || '{}');
+      if (!/\.planner$/i.test(file || '') || /[\\/]/.test(file)) return reply(res, origin, 400, { error: 'Bad project file name.' });
+      const st = locate(file, project);
+      return reply(res, origin, 200, { ok: true, state: st.state, file: st.path, folder: st.path ? projectRoot(st.path) : null, roots: ROOTS });
     }
     if (req.method === 'POST' && url.pathname === '/cancel') {
       let body = ''; for await (const c of req) { body += c; if (body.length > 1000) break; }
@@ -217,4 +256,5 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { reply(res, origin, e.code && e.code >= 400 && e.code < 600 ? e.code : 500, { error: e.message }); }
 });
 server.on('error', e => { log('server error', e.code || e.message); if (e.code === 'EADDRINUSE') process.exit(0); });
-server.listen(PORT, '127.0.0.1', () => log(`Planner Helper ${VERSION} on http://127.0.0.1:${PORT} · projects: ${ROOT} · claude: ${findClaude() || 'not found'}`));
+server.listen(PORT, '127.0.0.1', () => log(`Planner Helper ${VERSION} on http://127.0.0.1:${PORT} · projects: ${ROOTS.join(' | ')} · claude: ${findClaude() || 'not found'}`));
+
