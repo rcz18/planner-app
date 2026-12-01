@@ -1,7 +1,7 @@
 /* Premiere-style timeline: ruler, beats, words, V tracks (text / animation / scene), V1 video,
    camera keyframes and A1 audio. Drag a clip to move it, drag its edges to trim. */
-import { camAt, offOf } from './engine.js?v=17.11';
-import { wireMic } from './tools.js?v=17.11';
+import { camAt, offOf } from './engine.js?v=17.12';
+import { wireMic } from './tools.js?v=17.12';
 const FPS = 30;
 export const fmtTC = t => { t = Math.max(0, t); const f = Math.round(t * FPS), s = Math.floor(f / FPS), fr = f % FPS; return '00:00:' + String(s).padStart(2, '0') + ':' + String(fr).padStart(2, '0'); };
 const fmtS = t => t.toFixed(2) + ' s';
@@ -51,7 +51,7 @@ export function createTimeline(box, project, pv, { onChange, onSelect, onUndo, o
     const d = pv.byK[e._k];
     const inner_ = d ? [...d.querySelectorAll('[data-show],[data-glow]')].map(n => ({ n, show: n.dataset.show, glow: n.dataset.glow })) : [];
     const o = { in: e.in, out: Math.min(e.out, DUR), fly: e.fly };
-    const c = { k: e._k, beat: b.id, i, e, d, bg: !!e.bg, user: !!e._uid, off: offOf(e), guide: /\bguide\b/.test(e.cls || ''), label: labelOf(e), o, inner: inner_, st: { in: o.in, out: o.out, off: 0 } };
+    const c = { k: e._k, beat: b.id, i, e, d, bg: !!e.bg, own: !!e.bg && (e._own !== undefined ? e._own : !!e.ownLayer), user: !!e._uid, off: offOf(e), guide: /\bguide\b/.test(e.cls || ''), label: labelOf(e), o, inner: inner_, st: { in: o.in, out: o.out, off: 0 } };
     const saved = project.timeline[e._k]; if (saved) c.st = { in: +saved.in, out: +saved.out, off: +(saved.off || 0) };
     clips.push(c); apply(c);
   }));
@@ -111,7 +111,7 @@ export function createTimeline(box, project, pv, { onChange, onSelect, onUndo, o
   function drawRuler() { const steps = [0.1, 0.2, 0.5, 1, 2, 5]; const step = steps.find(s => s * pps >= 46) || 5, minor = step / 5; let h = '';
     for (let k = 0; k * minor <= DUR + 1e-6; k++) { const t = k * minor, maj = k % 5 === 0; h += `<i class="${maj ? 'maj' : ''}" style="left:${t * pps}px"></i>`; if (maj) h += `<span style="left:${t * pps}px">${fmtTC(t).slice(6)}</span>`; }
     ruler.innerHTML = h; }
-  const clipHTML = c => `<div class="clip ${c.bg ? 'cS' : 'cG'}${c.user ? ' cU' : ''}${c.off ? ' off' : ''}${c.guide ? ' cGuide' : ''}${sels.has(c) ? ' sel' : ''}${changed(c) ? ' moved' : ''}" data-k="${c.k}" style="left:${c.st.in * pps}px;width:${Math.max(4, (c.st.out - c.st.in) * pps)}px" title="${esc(c.label)} · ${c.beat} · ${fmtS(c.st.in)} → ${fmtS(c.st.out)}"><i class="hl"></i><span>${c.guide ? '🔒 ' : ''}${c.off ? '⊘ ' : ''}${esc(c.label)}</span><i class="hr"></i></div>`;
+  const clipHTML = c => `<div class="clip ${c.bg ? 'cS' : 'cG'}${c.own ? ' cOwn' : ''}${c.user ? ' cU' : ''}${c.off ? ' off' : ''}${c.guide ? ' cGuide' : ''}${sels.has(c) ? ' sel' : ''}${changed(c) ? ' moved' : ''}" data-k="${c.k}" style="left:${c.st.in * pps}px;width:${Math.max(4, (c.st.out - c.st.in) * pps)}px" title="${esc(c.label)} · ${c.beat} · ${fmtS(c.st.in)} → ${fmtS(c.st.out)}"><i class="hl"></i><span>${c.guide ? '🔒 ' : ''}${c.off ? '⊘ ' : ''}${c.own ? '◧ ' : ''}${esc(c.label)}</span><i class="hr"></i></div>`;
   function draw() {
     inner.style.width = (DUR * pps + 40) + 'px'; drawRuler();
     lane('beats').innerHTML = BEATS.map((b, j) => `<div class="bt b${j % 4}" style="left:${b.t0 * pps}px;width:${(Math.min(b.t1, DUR) - b.t0) * pps}px" title="${esc(b.title)}"><span>${b.id} · ${b.kind || ''}</span></div>`).join('');
@@ -430,7 +430,7 @@ export function createTimeline(box, project, pv, { onChange, onSelect, onUndo, o
     if (!sels.has(c)) select(c);
     const list = [...sels].filter(x => !x.guide); ctxKeys = list.map(x => x.k); const allBg = list.every(x => x.bg), allFg = list.every(x => !x.bg);
     const n = list.length > 1 ? ` <small>${list.length} layers</small>` : '';
-    ctxM.innerHTML = `<button type="button" data-bg="1" class="${allBg ? 'on' : ''}"><i class="dot bgd"></i>Background${n}<em>behind Richard · Roto plate</em></button>` +
+    ctxM.innerHTML = `<button type="button" data-bg="1" class="${allBg ? 'on' : ''}"><i class="dot bgd"></i>Background${n}<em>behind Richard · its own layer in Premiere</em></button>` +
       `<button type="button" data-bg="0" class="${allFg ? 'on' : ''}"><i class="dot fgd"></i>Foreground${n}<em>in front of Richard · Graphics</em></button>`;
     ctxM.hidden = false; const bx = box.getBoundingClientRect(), mw = ctxM.offsetWidth || 260, mh = ctxM.offsetHeight || 80;
     ctxM.style.left = Math.max(4, Math.min(bx.width - mw - 4, ev.clientX - bx.left)) + 'px'; ctxM.style.top = Math.max(4, Math.min(bx.height - mh - 4, ev.clientY - bx.top)) + 'px'; }

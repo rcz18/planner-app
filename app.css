@@ -429,3 +429,5 @@ html{--sar:1.7778}
 /* the monitor always fits its box, any frame shape */
 .monitor{container-type:size}
 #monitor{width:min(100cqw,calc(100cqh * var(--ar,1.7778)));max-height:100cqh}
+/* v17.12: a layer you set to Background renders as its own file / track in Premiere */
+.clip.cS.cOwn{background:repeating-linear-gradient(135deg,#2f8d80 0 7px,#2a7a6e 7px 14px);border:1px dashed #b9f3ea}

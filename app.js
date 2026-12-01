@@ -1,11 +1,11 @@
-import { createPreview, frameAR } from './engine.js?v=17.11';
-import { createTimeline, fmtTC } from './timeline.js?v=17.11';
-import { attachTools, wireMic } from './tools.js?v=17.11';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.11';
-import { wireRefs, refsText } from './refs.js?v=17.11';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.11';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.11';
-import { openProgress, sound, kindName } from './progress.js?v=17.11';
+import { createPreview, frameAR } from './engine.js?v=17.12';
+import { createTimeline, fmtTC } from './timeline.js?v=17.12';
+import { attachTools, wireMic } from './tools.js?v=17.12';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.12';
+import { wireRefs, refsText } from './refs.js?v=17.12';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.12';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.12';
+import { openProgress, sound, kindName } from './progress.js?v=17.12';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -160,7 +160,8 @@ function showLink(seq, need) {
 /* ---------- load a project / switch sequence ---------- */
 async function load(data) {
   tl && tl.destroy(); tools && tools.destroy(); tl = tools = null;
-  P = data; P.sequences.forEach(s => { /* the project's frame size reaches every tab (kept out of the saved file) */
+  P = data; P.sequences.forEach(s => { if (s.review && s.review.sent === undefined && s.review.approved) s.review.sent = keptSig(s); unsentWas[s.id] = s.review ? unsentCount(s) : 0; });
+  P.sequences.forEach(s => { /* the project's frame size reaches every tab (kept out of the saved file) */
     if (P.frame) Object.defineProperty(s, '_frame', { value: P.frame, configurable: true, writable: true, enumerable: false });
     if (P.aspect) Object.defineProperty(s, '_aspect', { value: P.aspect, configurable: true, writable: true, enumerable: false }); });
   Object.keys(orig).forEach(k => delete orig[k]); brandBase = JSON.stringify(P.brand || null); closeBrand();
@@ -225,7 +226,7 @@ function applyLayers(beats, L) { if (!L) return beats;
     b.els.push({ _uid: a.id, in: a.t0, out: a.t1, cls: 'uLayer', pos: 'left:0;right:0;top:62%;display:flex;justify-content:center', html: `<div class="uTxt">${esc(a.text)}</div>` }); });
   /* right-click Background / Foreground: every key in L.bg sits on the other side of Richard from the plan */
   const bgx = new Set(L.bg || []);
-  if (bgx.size) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (bgx.has(k)) e.bg = !e.bg; }));
+  if (bgx.size) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (bgx.has(k)) { e.bg = !e.bg; e._own = !!e.bg; } }));
   /* Mute (Shift+E): every key in L.mute is switched the other way from the plan (off ↔ on) */
   if (mute.size) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (mute.has(k)) e._off = !e.off; }));
   return beats; }
@@ -240,7 +241,7 @@ function setBg(ks, toBg) { if (!S || S.mirror || !ks || !ks.length) return; cons
   const planBg = k => { if (k.startsWith('u:')) return false; const [bid, i] = k.split(':'); const b = (orig[S.id] || []).find(x => x.id === bid); return !!(b && b.els[+i] && b.els[+i].bg); };
   ks.filter(k => !k.startsWith('m:')).forEach(k => { const list = L.bg ||= [], i = list.indexOf(k); if (toBg !== planBg(k)) { if (i < 0) list.push(k); } else if (i >= 0) list.splice(i, 1); n++; });
   if (!n) return; cleanLayers(S.review); changedNow(); remount(ks[0]);
-  status((n > 1 ? n + ' layers' : 'Layer') + (toBg ? ' set to Background · behind Richard (Roto plate)' : ' set to Foreground · in front of Richard (Graphics)') + ' · Ctrl+Z to undo'); }
+  status((n > 1 ? n + ' layers' : 'Layer') + (toBg ? ' set to Background · behind Richard, its own layer in Premiere' : ' set to Foreground · in front of Richard (Graphics)') + ' · Ctrl+Z to undo'); }
 function setLayerOrder(order, k) { if (!S || S.mirror) return; (S.review.layers ||= {}).order = order; changedNow(); remount(k); status('Layer moved · Ctrl+Z to undo'); }
 function deleteLayer(ks) { if (!S || S.mirror || !ks) return; const R = S.review; ks = [].concat(ks); let n = 0;
   ks.forEach(k => {
@@ -287,8 +288,8 @@ async function refreshFull() {
   if (fh) { try { const f = await withTimeout(fh.getFile(), 15000, 'Reading the file'); const data = normalize(JSON.parse(await f.text()));
       (data ? data.sequences : []).forEach(s => { if (s.mirror) return; const i = P.sequences.findIndex(x => x.id === s.id);
         if (i < 0) { orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences.push(s); n++; return; }
-        const x = P.sequences[i]; if (editCount(x) || JSON.stringify([x.version, orig[x.id]]) === JSON.stringify([s.version, s.beats])) return;
-        orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences[i] = s; delete last[s.id]; delete hist[s.id]; delete redo[s.id]; n++; });
+        const x = P.sequences[i]; if (unsentCount(x) || JSON.stringify([x.version, orig[x.id]]) === JSON.stringify([s.version, s.beats])) return;
+        orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences[i] = s; settle(s); delete last[s.id]; delete hist[s.id]; delete redo[s.id]; n++; });
       lastFileStamp = f.lastModified;
     } catch (e) { status('Could not read the project file: ' + e.message); } }
   if (!wasDirty) savedSig = sig();
@@ -300,8 +301,8 @@ function markBeat() { const t = pv.time(); document.querySelectorAll('.beat').fo
 /* ---------- sequence tabs ---------- */
 function paintTabs() {
   const bar = $('#seqTabs'); if (!P) { bar.hidden = true; paintJobBar(); return; } bar.hidden = false;
-  const html = P.sequences.map(s => { const r = s.review, n = s.mirror ? 0 : editCount(s);
-    return `<button type="button" class="seqTab${s === S ? ' cur' : ''}${r.approved ? ' appr' : ''}" data-seq="${esc(s.id)}" title="${esc(s.label || '')}"><b>${esc(s.name || s.id.toUpperCase())}${r.approved ? ' <i class="ok">✓</i>' : ''}</b><span>${esc(s.label || '')}</span>${n ? '<i class="edits" title="Has your edits"></i>' : ''}</button>`; }).join('');
+  const html = P.sequences.map(s => { const r = s.review, n = s.mirror ? 0 : unsentCount(s);
+    return `<button type="button" class="seqTab${s === S ? ' cur' : ''}${r.approved ? ' appr' : ''}" data-seq="${esc(s.id)}" title="${esc(s.label || '')}"><b>${esc(s.name || s.id.toUpperCase())}${r.approved ? ' <i class="ok">✓</i>' : ''}</b><span>${esc(s.label || '')}</span>${n ? '<i class="edits" title="Has changes Claude has not got yet (Revise / Export / Direct)"></i>' : ''}</button>`; }).join('');
   const pend = Object.values(jobs).filter(j => j.state !== 'done' && !P.sequences.some(s => (s.name || '').toLowerCase() === j.seq.toLowerCase())).map(j =>
     `<div class="seqTab pend" title="${esc(j.step || '')}"><b>${esc(j.seq)}</b><span>being made…</span></div>`).join('');
   const all = html + pend + `<button type="button" class="seqTab newSeq" data-new="1" title="Ask Claude to plan a new sequence"><b>＋ New</b><span>ask Claude</span></button>`;
@@ -470,8 +471,8 @@ async function pullNewSequences() {
   const added = data.sequences.filter(s => !P.sequences.some(x => x.id === s.id));
   const key = s => JSON.stringify([s.version, s.badge, s.beats, s.css, s.media, s.suggest || null, s.ideas || null, s.mirror || null]);
   const done = s => { const j = jobs[(s.name || s.id).toLowerCase()]; return j && j.state === 'done'; };
-  const updated = data.sequences.filter(s => { const x = P.sequences.find(y => y.id === s.id); return x && (done(s) || x.mirror || s.mirror || !editCount(x)) && key({ ...x, beats: orig[x.id] }) !== key(s); });
-  updated.forEach(s => { const i = P.sequences.findIndex(x => x.id === s.id); orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences[i] = s; delete last[s.id]; delete hist[s.id]; delete redo[s.id]; });
+  const updated = data.sequences.filter(s => { const x = P.sequences.find(y => y.id === s.id); return x && (done(s) || x.mirror || s.mirror || !unsentCount(x)) && key({ ...x, beats: orig[x.id] }) !== key(s); });
+  updated.forEach(s => { const i = P.sequences.findIndex(x => x.id === s.id); orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences[i] = s; settle(s); delete last[s.id]; delete hist[s.id]; delete redo[s.id]; });
   const ik = pendingIdeas && updated.find(s => s.id === pendingIdeas);
   if (ik) { pendingIdeas = null; savedSig = sig(); await switchSeq(ik.id); setTimeout(() => startIdeas(), 300);
     const n = ik.name || ik.id.toUpperCase(); status(`4 suggestions for ${n} are ready ✓`); $('#sendMsg').innerHTML = `<b>4 suggestions for ${esc(n)}</b> are ready ✓`; }
@@ -695,6 +696,7 @@ function summary(kind) {
   if (ideaText(S)) L.push(ideaText(S));
   mediaText(S).forEach(x => L.push(x));
   layersText(S).forEach(x => L.push(x));
+  if (ownText(S)) L.push(ownText(S).trim());
   marksText(S).forEach(x => L.push(x));
   vcutLines(S).forEach(x => L.push(x));
   refsText(S, orig[S.id]).forEach(x => L.push(x));
@@ -706,8 +708,9 @@ async function send(kind) {
   if (!P) return; endTry();
   if (kind === 'revise') { remember([S]); paintPrev(); }
   const cc = kind === 'revise' ? ccChoice() : null;
+  const sent0 = S.review.sent; markSent(S);
   const ok = await save({ kind, sequence: S.id, at: new Date().toISOString(), summary: summary(kind), ...(cc || {}) });
-  if (!ok) return;
+  if (!ok) { S.review.sent = sent0; return; }
   const line = `/planner ${kind === 'apply' ? 'apply' : 'revise'} ${seqName()}`;
   jobs[seqName().toLowerCase()] = { seq: seqName(), pct: 0, step: 'Waiting for Claude', state: 'waiting', since: new Date().toISOString() };
   const mode = await dispatch(line, [seqName()], cc);
@@ -721,8 +724,9 @@ $('#renderBtn').onclick = async () => {
   if (!P || !S) return;
   const R = S.review, edits = Object.values(R.picks).filter(Boolean).length + Object.values(R.notes).filter(x => x && x.trim()).length + Object.keys(S.timeline).length + Object.keys(R.moves || {}).length + (R.cams || []).length + (R.drawings || []).length + ((R.general || '').trim() ? 1 : 0) + layerCount(R) + markCount(R);
   if (edits && !(await ask(`${seqName()} has notes or edits that Claude hasn't done yet. Export ${S.version || 'this version'} as it is now (your notes are ignored)?`, 'Export as is', 'Cancel'))) return;
-  const ok = await save({ kind: 'apply', sequence: S.id, at: new Date().toISOString(), summary: `Export ${seqName()} ${S.version || ''}: render exactly as it is in the planner and apply it to its Premiere sequence. No plan changes.${muteText(S)}` });
-  if (!ok) return;
+  const sent0 = S.review.sent; markSent(S);
+  const ok = await save({ kind: 'apply', sequence: S.id, at: new Date().toISOString(), summary: `Export ${seqName()} ${S.version || ''}: render exactly as it is in the planner and apply it to its Premiere sequence. No plan changes.${muteText(S)}${ownText(S)}` });
+  if (!ok) { S.review.sent = sent0; return; }
   const line = `/planner export ${seqName()}`;
   jobs[seqName().toLowerCase()] = { seq: seqName(), pct: 0, step: 'Waiting for Claude', state: 'waiting', since: new Date().toISOString() };
   /* Export goes to Claude Code on this computer (Planner Helper) like Revise; without the helper it is copied for the Claude chat */
@@ -734,10 +738,30 @@ $('#renderBtn').onclick = async () => {
 };
 
 
+/* layers you set to Background (right-click) are rendered on their own: one "… - Background.mov" on its own track */
+function ownKeys(s) { const L = (s.review || {}).layers || {}, flip = new Set(L.bg || []), out = [];
+  (orig[s.id] || []).forEach(b => b.els.forEach((e, i) => { const k = b.id + ':' + i; if (e._del || (e.cls || '').includes('guide')) return; const bgNow = flip.has(k) ? !e.bg : !!e.bg; if (bgNow && (e.ownLayer || flip.has(k))) out.push(k); }));
+  ((L.added || [])).forEach(a => { if (flip.has('u:' + a.id)) out.push('u:' + a.id); });
+  return out; }
+function ownText(s) { const ks = ownKeys(s); if (!ks.length) return '';
+  return ` My own Background layers (right-click): ${ks.join(', ')}: render ONLY these, with alpha, as their own file “<hook render name> - Background.mov” on their own video track above the Roto plate and below Graphics (move Graphics up a track if it sits right there). Keep them out of the Roto plate, the Camera and the Graphics file. Mark each one ownLayer: true in the plan.`; }
 function muteText(s) { const L = (s.review || {}).layers, off = []; (orig[s.id] || []).forEach(b => b.els.forEach((e, i) => { const k = b.id + ':' + i, m = L && (L.mute || []).includes(k); if (m ? !e.off : e.off) off.push(k); }));
   return off.length ? ` Muted layers (switched off, do not render them): ${off.join(', ')}.` : ''; }
 /* ---------- edits: count, undo / redo (Ctrl+Z / Ctrl+Y) ---------- */
 function editCount(s) { const r = s.review; return Object.values(r.picks).filter(Boolean).length + Object.values(r.notes).filter(x => x && x.trim()).length + Object.keys(s.timeline || {}).length + Object.keys(r.moves || {}).length + (r.cams || []).length + (r.drawings || []).length + (r.media || []).length + directCount(r) + (r.idea ? 1 : 0) + ((r.general || '').trim() ? 1 : 0) + layerCount(r) + markCount(r); }
+/* v17.12: your lasting settings (timing, moves, zoom/pan keys, layers) count as "not sent" only when they changed since the last Revise / Export / Direct of that tab */
+const stable = o => o && typeof o === 'object' ? (Array.isArray(o) ? '[' + o.map(stable).join(',') + ']' : '{' + Object.keys(o).sort().map(k => JSON.stringify(k) + ':' + stable(o[k])).join(',') + '}') : JSON.stringify(o === undefined ? null : o);
+const keptSig = s => { const r = s.review, L = r.layers || {}; return stable({ t: s.timeline || {}, m: r.moves || {}, c: r.cams || [], l: { deleted: L.deleted || [], added: L.added || [], order: L.order || [], mute: L.mute || [], bg: L.bg || [] } }); };
+const keptCount = s => Object.keys(s.timeline || {}).length + Object.keys(s.review.moves || {}).length + (s.review.cams || []).length + layerCount(s.review);
+function unsentCount(s) { const r = s.review;
+  const now = Object.values(r.picks).filter(Boolean).length + Object.values(r.notes).filter(x => x && x.trim()).length + (r.drawings || []).length + (r.media || []).length + directCount(r) + (r.idea ? 1 : 0) + ((r.general || '').trim() ? 1 : 0) + markCount(r);
+  return now + (keptCount(s) && keptSig(s) !== r.sent ? 1 : 0); }
+/* a tab Claude just updated: what it holds counts as sent (keeps the frame info too) */
+function settle(s) { if (!s || !s.review) return; s.review.sent = keptSig(s); unsentWas[s.id] = unsentCount(s);
+  if (P && P.frame && !s._frame) Object.defineProperty(s, '_frame', { value: P.frame, configurable: true, writable: true, enumerable: false });
+  if (P && P.aspect && !s._aspect) Object.defineProperty(s, '_aspect', { value: P.aspect, configurable: true, writable: true, enumerable: false }); }
+/* a tab's request went to Claude: what it holds now counts as sent */
+function markSent(list) { [].concat(list).forEach(s => { if (s && s.review) s.review.sent = keptSig(s); }); }
 const layerCount = r => r.layers ? (r.layers.deleted || []).length + (r.layers.added || []).length + (r.layers.mute || []).length + ((r.layers.order || []).length ? 1 : 0) : 0;
 const markCount = r => (r.marks || []).filter(m => (m.note || '').trim()).length + vcutCount(r);
 /* ✂ your cuts on V1 (S in the timeline): review.vcut = { splits, off } */
@@ -755,8 +779,10 @@ function marksText(s) { const list = ((s.review || {}).marks || []).filter(m => 
 const hist = {}, redo = {}, last = {};
 const snap = s => JSON.stringify({ review: s.review, timeline: s.timeline });
 const typing = () => { const a = document.activeElement; return a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && /^(text|search|)$/.test(a.type || ''))); };
+const unsentWas = {};
 function checkpoint(force) {
   if (!S || S.mirror || (!force && typing())) return;
+  { const n = unsentCount(S); if (S.review.approved && n > (unsentWas[S.id] || 0)) { S.review.approved = false; paintApprove(); status(`${seqName()} is no longer approved: it has a new change for Claude`); } unsentWas[S.id] = n; }
   const now = snap(S); if (last[S.id] === undefined) { last[S.id] = now; return; }
   if (now === last[S.id]) return;
   (hist[S.id] ||= []).push(last[S.id]); if (hist[S.id].length > 200) hist[S.id].shift();
@@ -859,6 +885,7 @@ function seqText(s) {
   if (ideaText(s)) L.push(ideaText(s));
   mediaText(s).forEach(x => L.push(x));
   layersText(s).forEach(x => L.push(x));
+  if (ownText(s)) L.push(ownText(s).trim());
   marksText(s).forEach(x => L.push(x));
   vcutLines(s).forEach(x => L.push(x));
   refsText(s, orig[s.id] || s.beats).forEach(x => L.push(x));
@@ -877,8 +904,9 @@ $('#applyAllBtn').onclick = async () => {
   if (!list.length) { status('No changes yet in any tab'); return; }
   const summary = ['Apply all my changes (revise every tab listed; tabs marked APPROVED need no changes unless they have notes):'].concat(...list.map(seqText), brandText(P) ? [brandText(P)] : []).join('\n');
   remember(list.filter(s => !s.review.approved || editCount(s)));
+  const sent0 = list.map(s => s.review.sent); markSent(list);
   const ok = await save({ kind: 'revise-all', sequence: 'all', sequences: list.map(s => s.id), at: new Date().toISOString(), summary });
-  if (!ok) return;
+  if (!ok) { list.forEach((s, i) => { s.review.sent = sent0[i]; }); return; }
   const line = '/planner apply all changes';
   const names = [];
   list.forEach(s => { const n = s.name || s.id.toUpperCase(); if (!s.review.approved || editCount(s)) { names.push(n); jobs[n.toLowerCase()] = { seq: n, pct: 0, step: 'Waiting for Claude', state: 'waiting', since: new Date().toISOString() }; } });
