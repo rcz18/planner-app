@@ -36,7 +36,7 @@ button{font:inherit;color:inherit}
 .monHead h2{margin:0;font:700 15px Roboto}
 .badge{font:600 10.5px "Roboto Mono",monospace;background:var(--orange);color:#111;border-radius:4px;padding:3px 6px;text-transform:uppercase;letter-spacing:.04em;max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .monitor{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative}
-#monitor{width:min(100%,calc((100vh - 42px - var(--tlh,300px) - 116px) * 16 / 9));aspect-ratio:16/9;background:#000;overflow:hidden;position:relative}
+#monitor{width:min(100%,calc((100vh - 42px - var(--tlh,300px) - 116px) * var(--ar,1.7778)));aspect-ratio:var(--ar,16/9);background:#000;overflow:hidden;position:relative}
 .linkMedia{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.72)}
 .linkMedia>div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 22px;text-align:center}.linkMedia p{color:var(--dim);font:12px "Roboto Mono",monospace}
 
@@ -120,7 +120,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}.dlgBtns{display:flex;justify-content
 .noteRow{display:flex;gap:4px;align-items:flex-start}.noteRow textarea{flex:1}
 .mic{background:#2b2b33;border:1px solid #3a3a43;border-radius:6px;width:30px;height:30px;cursor:pointer;flex:none}.mic.on{background:#dc2626;border-color:#dc2626}
 .drawings{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.drawings figure{margin:0;position:relative;width:96px}
-.drawings img{width:96px;aspect-ratio:16/9;background:#000;border:1px solid #3a3a43;border-radius:4px;display:block}
+.drawings img{width:auto;height:54px;max-width:96px;aspect-ratio:var(--sar,16/9);object-fit:contain;background:#000;border:1px solid #3a3a43;border-radius:4px;display:block}
 .drawings figcaption{font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .drawings button{position:absolute;top:2px;right:2px;background:rgba(0,0,0,.7);border:0;color:#fff;border-radius:4px;font-size:10px;cursor:pointer}
 
@@ -207,12 +207,12 @@ dialog::backdrop{background:rgba(0,0,0,.6)}.dlgBtns{display:flex;justify-content
 .dShots{display:flex;flex-direction:column;gap:8px}
 .dLooks .dEmpty{grid-column:1/-1}
 .dShots figure,.dLooks figure{margin:0;background:var(--panel2);border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
-.lookPic img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#000;cursor:pointer}
+.lookPic img{display:block;width:100%;aspect-ratio:var(--sar,16/9);object-fit:contain;background:#000;cursor:pointer}
 .dShots figcaption,.dLooks figcaption{padding:5px 7px 2px;font-size:11px;display:flex;flex-direction:column;gap:2px}
 .dShots figcaption span,.dLooks figcaption span{color:var(--dim);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .dShots figure>div,.dLooks figure>div{display:flex;gap:4px;padding:4px 6px 6px;flex-wrap:wrap}
 .dLooks figure.on{border-color:var(--orange)}
-.lookPic{aspect-ratio:16/9;background:#000;display:flex;align-items:center;justify-content:center}
+.lookPic{aspect-ratio:var(--sar,16/9);background:#000;display:flex;align-items:center;justify-content:center}
 .lookPic .spin{font-size:11px;color:var(--dim)}
 .dLooksHead{display:flex;align-items:baseline;gap:8px;margin-top:6px;border-top:1px solid var(--line);padding-top:10px}.dLooksHead .dim{font-size:11px;color:var(--dim)}
 .dFoot{margin-top:auto;padding:8px 0 2px;border-top:1px solid var(--line);position:sticky;bottom:-10px;background:var(--panel);z-index:2}.dFoot .btn{width:100%}
@@ -228,7 +228,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}.dlgBtns{display:flex;justify-content
 .side .beatsH h3{border-bottom:0}
 .directBtn{font-size:12.5px;padding:5px 12px}.directBtn:disabled{opacity:.4;cursor:default}
 .dShots figure{display:grid;grid-template-columns:150px 1fr;gap:6px 8px;padding:6px}
-.dPic{position:relative;border-radius:5px;overflow:hidden;background:#000;aspect-ratio:16/9;align-self:start}
+.dPic{position:relative;border-radius:5px;overflow:hidden;background:#000;aspect-ratio:var(--sar,16/9);align-self:start}
 .dPic img{display:block;width:100%;height:100%;object-fit:cover;cursor:zoom-in}
 .dPic .dNum{position:absolute;left:4px;top:4px;background:rgba(0,0,0,.7);color:#fff;font:700 10.5px Roboto;padding:2px 5px;border-radius:4px}
 .dPic .dDrawn{position:absolute;right:4px;bottom:4px;background:var(--orange);color:#111;font:700 10px Roboto;padding:2px 5px;border-radius:4px}
@@ -255,7 +255,7 @@ dialog::backdrop{background:rgba(0,0,0,.6)}.dlgBtns{display:flex;justify-content
 .iwGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
 .iwCard{background:var(--panel2);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
 .iwCard.on{border-color:var(--orange);box-shadow:0 0 0 1px var(--orange)}
-.iwPic{position:relative;aspect-ratio:16/9;background:#000;display:flex;align-items:center;justify-content:center}
+.iwPic{position:relative;aspect-ratio:var(--sar,16/9);background:#000;display:flex;align-items:center;justify-content:center}
 .iwPic img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}.iwPic .spin{font-size:12px;color:var(--dim)}
 .iwDots{position:absolute;left:8px;bottom:8px;display:flex;gap:4px}
 .iwDots button{background:rgba(0,0,0,.7);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:5px;font:600 10.5px "Roboto Mono",monospace;padding:2px 6px;cursor:pointer}
@@ -405,3 +405,27 @@ dialog::backdrop{background:rgba(0,0,0,.6)}.dlgBtns{display:flex;justify-content
 .ccSel{background:#15151a;color:var(--text);border:1px solid #3a3a43;border-radius:7px;padding:6px 4px;font:500 12.5px Roboto,sans-serif;cursor:pointer;max-width:96px}
 .ccSel:hover{border-color:#55555f}
 .ccBadge.old{color:#ffd36b}
+
+/* v17.11: dragging on or past the preview never selects text (it used to select the video and the titles, and the selection could not be cleared) */
+.monWrap,.monitor,#monitor{-webkit-user-select:none;user-select:none}
+.monWrap input,.monWrap textarea,.monWrap [contenteditable]{-webkit-user-select:text;user-select:text}
+/* v17.11: any frame size (16:9, 9:16, 1:1 …): tall frames keep the side pictures from growing too tall */
+html{--sar:1.7778}
+.lookPic,.dPic,.iwPic{max-height:46vh}
+.lookPic img{max-height:46vh}
+/* right-click menu on a timeline layer */
+.tlCtx{position:absolute;z-index:40;min-width:250px;background:var(--panel);border:1px solid #3a3a43;border-radius:9px;box-shadow:0 10px 30px rgba(0,0,0,.55);padding:5px;display:flex;flex-direction:column;gap:2px}
+.tlCtx[hidden]{display:none}
+.tlCtx button{display:grid;grid-template-columns:16px 1fr;align-items:center;column-gap:8px;text-align:left;background:none;border:0;border-radius:6px;color:var(--text);padding:7px 9px;font:600 13px Roboto;cursor:pointer}
+.tlCtx button:hover{background:#2a2a31}
+.tlCtx button.on{background:#24242b;box-shadow:inset 0 0 0 1px #3a3a43}
+.tlCtx button.on::after{content:'✓';position:absolute;right:16px;color:#7ee2a0}
+.tlCtx button{position:relative}
+.tlCtx button em{grid-column:2;font:400 11px Roboto;color:var(--dim);font-style:normal}
+.tlCtx button small{font:500 10.5px "Roboto Mono",monospace;color:var(--dim);margin-left:6px}
+.tlCtx .dot{width:12px;height:12px;border-radius:3px;grid-row:span 2}
+.tlCtx .dot.bgd{background:linear-gradient(#3e9b8d,#2a7a6e);border:1px solid #5cc3b3}
+.tlCtx .dot.fgd{background:#F47F22;border:1px solid #ffa35c}
+/* the monitor always fits its box, any frame shape */
+.monitor{container-type:size}
+#monitor{width:min(100cqw,calc(100cqh * var(--ar,1.7778)));max-height:100cqh}

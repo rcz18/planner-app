@@ -8,6 +8,16 @@
 let LIB3 = null;
 const lib3 = () => LIB3 ||= Promise.all([import('./vendor/three.module.min.js'), import('./vendor/RoomEnvironment.js'), import('./vendor/RoundedBoxGeometry.js')])
   .then(([THREE, a, b]) => ({ THREE, RoomEnvironment: a.RoomEnvironment, RoundedBoxGeometry: b.RoundedBoxGeometry }));
+/* the frame's width / height: project or sequence "frame" {w,h} or "aspect" "w:h", else the .frame aspect-ratio in its CSS, else 16:9 */
+export function frameAR(p) {
+  if (!p) return 16 / 9;
+  const f = p.frame || p._frame; if (f && +f.w > 0 && +f.h > 0) return f.w / f.h;
+  const a = String(p.aspect || p._aspect || '').match(/^\s*([\d.]+)\s*[:/x]\s*([\d.]+)\s*$/); if (a && +a[2]) return a[1] / a[2];
+  let r = 16 / 9; for (const m of String(p.css || '').matchAll(/\.frame\s*\{[^}]*?aspect-ratio\s*:\s*([\d.]+)\s*\/\s*([\d.]+)/g)) if (+m[2]) r = m[1] / m[2];
+  return r;
+}
+/* a canvas / picture size for that frame: the long side is L */
+export const frameWH = (ar, L = 960) => ar >= 1 ? [L, Math.round(L / ar)] : [Math.round(L * ar), L];
 export function camAt(cam, t) {
   if (!cam.length) return [t, 1, 0, 0, 0];
   let k = cam[0];
@@ -40,6 +50,8 @@ export function createPreview(host, project, src) {
     `\n:host{display:block}\n.frame{border-radius:0!important}\n.playBtn,.tcLive{display:none!important}\n.ov.pa-sel{outline:2px dashed rgba(255,224,138,.9);outline-offset:4px}` +
     `\n.uTxt{font:900 italic 6.4cqw/1.05 'Roboto Condensed',Roboto,sans-serif;color:#fff;text-align:center;white-space:pre-line;text-shadow:0 .25cqw .9cqw rgba(0,0,0,.65),0 0 .15cqw rgba(0,0,0,.5)}`;
   root.appendChild(st);
+  /* v17.11: the app's monitor sizes itself to the frame shape; an older per-project :host size rule in the plan's CSS must not crop it */
+  if (host.id === 'monitor') { const fit = document.createElement('style'); fit.textContent = ':host{width:min(100cqw,calc(100cqh * var(--ar,1.7778)))!important;max-height:100cqh!important;aspect-ratio:var(--ar,16/9)!important}'; root.appendChild(fit); }
   /* animations that only start when a [data-show] turns on (their CSS rule has .show); every other animation keeps the element's own start */
   const SHOW_ANIMS = (() => { const css = project.css || '', set = new Set();
     const names = new Set([...css.matchAll(/@keyframes\s+([\w-]+)/g)].map(m => m[1]));

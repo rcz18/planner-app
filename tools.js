@@ -1,5 +1,5 @@
 /* Preview tools: Move / Resize, Zoom / Pan (your camera keys), Draw (+ comment), Dictate. */
-import { camAt } from './engine.js?v=17.9';
+import { camAt, frameWH } from './engine.js?v=17.11';
 const FPS = 30;
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -117,12 +117,13 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
   function centerSel(h, vv) { if (!group.length || bar.hidden) return; const r = union(group.map(rectFinal)); if (!r) return; const f = fr.getBoundingClientRect();
     const dx = h ? (f.left + f.width / 2) - (r.l + r.r) / 2 : 0, dy = vv ? (f.top + f.height / 2) - (r.t + r.b) / 2 : 0;
     if (Math.abs(dx) < .3 && Math.abs(dy) < .3) return; nudge(cqw(dx), cqw(dy)); changed(); }
-  /* Premiere-style numbers: Position = center of the selection in a 1920 × 1080 frame, Scale in % */
-  function posNow() { const r = union(group.map(rectFinal)), f = fr.getBoundingClientRect(); if (!r || !f.width) return null;
-    return { x: ((r.l + r.r) / 2 - f.left) / f.width * 1920, y: ((r.t + r.b) / 2 - f.top) / f.height * 1080 }; }
+  /* Premiere-style numbers: Position = center of the selection in the sequence frame (short side 1080: 1920 × 1080, 1080 × 1920 …), Scale in % */
+  const seqWH = () => { const f = fr.getBoundingClientRect(), a = f.width && f.height ? f.width / f.height : 16 / 9; return a >= 1 ? [Math.round(1080 * a), 1080] : [1080, Math.round(1080 / a)]; };
+  function posNow() { const r = union(group.map(rectFinal)), f = fr.getBoundingClientRect(); if (!r || !f.width) return null; const [FW, FH] = seqWH();
+    return { x: ((r.l + r.r) / 2 - f.left) / f.width * FW, y: ((r.t + r.b) / 2 - f.top) / f.height * FH }; }
   function setField(name, val) { if (!group.length || !Number.isFinite(val)) return;
     if (name === 's') { setScale(Math.max(20, Math.min(500, val)) / 100); return; }
-    const p = posNow(); if (!p) return; const d = (val - (name === 'x' ? p.x : p.y)) / 1920 * 100;   // px of a 1920-wide frame → cqw
+    const p = posNow(); if (!p) return; const d = (val - (name === 'x' ? p.x : p.y)) / seqWH()[0] * 100;   // px of the frame width → cqw
     nudge(name === 'x' ? d : 0, name === 'y' ? d : 0); }
   const label = k => { if (isM(k)) { const m = mEntry(k); return 'your ' + (m && m.type === 'video' ? 'video' : 'photo') + (m && m.name ? ' ' + m.name : ''); } const d = pv.byK[k]; if (!d) return 'layer'; const c = d.cloneNode(true); c.querySelectorAll('[aria-hidden="true"],svg').forEach(x => x.remove()); return (c.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 30) || 'graphic'; };
   function paintSelClass() { Object.values(pv.byK).forEach(d => d.classList.remove('pa-sel')); group.forEach(k => { if (!isM(k) && pv.byK[k]) pv.byK[k].classList.add('pa-sel'); }); }
@@ -171,7 +172,7 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
 
   /* ---------- hint line ---------- */
   let scrub = null;
-  const fieldsHTML = `<span class="pfs"><span class="pf"><i>Position</i><em data-f="x" title="Drag left / right, or click to type">960.0</em><em data-f="y" title="Drag left / right, or click to type">540.0</em></span><span class="pf"><i>Scale</i><em data-f="s" title="Drag left / right, or click to type">100.0</em></span></span>`;
+  const fieldsHTML = `<span class="pfs"><span class="pf"><i>Position</i><em data-f="x" title="Drag left / right, or click to type">—</em><em data-f="y" title="Drag left / right, or click to type">—</em></span><span class="pf"><i>Scale</i><em data-f="s" title="Drag left / right, or click to type">100.0</em></span></span>`;
   const alnHTML = `<span class="aln" title="Center in the frame"><button type="button" data-h="cx" title="Center left-right">⇔ Center</button><button type="button" data-h="cy" title="Center top-bottom">⇕ Middle</button><button type="button" data-h="cc" title="Center both ways">✛ Both</button></span>`;
   function paintFields() { if (mode !== 'move' || !group.length) return; const ems = hint.querySelectorAll('.pf em'); if (!ems.length) return;
     const p = posNow(), vals = { x: p ? p.x : NaN, y: p ? p.y : NaN, s: scaleOf(sel) * 100 };
@@ -219,13 +220,14 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
   /* ---------- Draw ---------- */
   let canvas = null, dbar = null, color = '#FF7A1A';
   function openDraw() {
-    const box = host.parentElement; const r = host.getBoundingClientRect(), pr = box.getBoundingClientRect();
-    canvas = document.createElement('canvas'); canvas.className = 'drawLayer'; canvas.width = 960; canvas.height = 540;
+    const box = host.parentElement; const r = fr.getBoundingClientRect(), pr = box.getBoundingClientRect();   // the frame itself (any shape)
+    const [CW, CH] = frameWH(r.width && r.height ? r.width / r.height : 16 / 9);
+    canvas = document.createElement('canvas'); canvas.className = 'drawLayer'; canvas.width = CW; canvas.height = CH;
     Object.assign(canvas.style, { left: (r.left - pr.left) + 'px', top: (r.top - pr.top) + 'px', width: r.width + 'px', height: r.height + 'px' });
     box.appendChild(canvas); const x = canvas.getContext('2d'); x.lineCap = x.lineJoin = 'round';
     let drawing = false;
-    const pos = e => { const b = canvas.getBoundingClientRect(); return [(e.clientX - b.left) * 960 / b.width, (e.clientY - b.top) * 540 / b.height]; };
-    canvas.onpointerdown = e => { drawing = true; canvas.setPointerCapture(e.pointerId); x.strokeStyle = color; x.lineWidth = 5; x.beginPath(); x.moveTo(...pos(e)); };
+    const pos = e => { const b = canvas.getBoundingClientRect(); return [(e.clientX - b.left) * CW / b.width, (e.clientY - b.top) * CH / b.height]; };
+    canvas.onpointerdown = e => { e.preventDefault(); try { window.getSelection().removeAllRanges(); } catch (err) {} drawing = true; canvas.setPointerCapture(e.pointerId); x.strokeStyle = color; x.lineWidth = 5; x.beginPath(); x.moveTo(...pos(e)); };
     canvas.onpointermove = e => { if (!drawing) return; x.lineTo(...pos(e)); x.stroke(); };
     canvas.onpointerup = () => { drawing = false; };
     dbar = document.createElement('div'); dbar.className = 'drawBar';
@@ -233,7 +235,7 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
       `<input type="text" placeholder="Comment on this exact shot"><button type="button" class="mic" title="Dictate">🎤</button><button type="button" class="btn" data-a="clear">Clear</button><button type="button" class="btn primary" data-a="save">Save</button>`;
     box.appendChild(dbar); wireMic(dbar.querySelector('.mic'), dbar.querySelector('input'));
     dbar.onclick = e => { const c = e.target.dataset.c; if (c) { color = c; dbar.querySelectorAll('.sw').forEach(s => s.classList.toggle('on', s.dataset.c === c)); }
-      const a = e.target.dataset.a; if (a === 'clear') x.clearRect(0, 0, 960, 540);
+      const a = e.target.dataset.a; if (a === 'clear') x.clearRect(0, 0, CW, CH);
       if (a === 'save') { const t = tNow(), b = beatAt(t), note = dbar.querySelector('input').value.trim(), png = canvas.toDataURL('image/png'), sk = canvas;
         e.target.disabled = true; e.target.textContent = 'Saving…';
         shotOf(sk).then(shot => { R.drawings.push({ t, beat: b.id, note, png, shot }); changed(); paintDrawings(); setMode(''); }); } };
@@ -281,9 +283,10 @@ async function fonts() {
   return fontCSS;
 }
 export async function snapshot(fr, root, v, sketch) {
-  const W = 960, H = 540, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   const rect = fr.getBoundingClientRect();
+  const [W, H] = frameWH(rect.width && rect.height ? rect.width / rect.height : 16 / 9), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+  const cover = (src, sw, sh) => { const k = Math.max(W / sw, H / sh), w = sw * k, h = sh * k; g.drawImage(src, (W - w) / 2, (H - h) / 2, w, h); };
   try {
     const clone = fr.cloneNode(true), O = [fr, ...fr.querySelectorAll('*')], C = [clone, ...clone.querySelectorAll('*')];
     const P = ['transform', 'translate', 'scale', 'rotate', 'opacity', 'filter', 'clip-path', 'transform-origin', 'visibility', 'left', 'top', 'width', 'height'];
@@ -304,7 +307,7 @@ export async function snapshot(fr, root, v, sketch) {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject x="0" y="0" width="${W}" height="${H}">${xml}</foreignObject></svg>`;
     const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await img.decode(); g.drawImage(img, 0, 0, W, H);
     c.toDataURL('image/jpeg', 0.5);   // throws if the picture could not be used
-  } catch (e) { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); try { g.drawImage(v, 0, 0, W, H); } catch (e2) {} }
+  } catch (e) { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); try { cover(v, v.videoWidth || W, v.videoHeight || H); } catch (e2) {} }
   if (sketch) g.drawImage(sketch, 0, 0, W, H);
   try { return c.toDataURL('image/jpeg', 0.82); } catch (e) { return ''; }
 }

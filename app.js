@@ -1,11 +1,11 @@
-import { createPreview } from './engine.js?v=17.9';
-import { createTimeline, fmtTC } from './timeline.js?v=17.9';
-import { attachTools, wireMic } from './tools.js?v=17.9';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.9';
-import { wireRefs, refsText } from './refs.js?v=17.9';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.2';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.2';
-import { openProgress, sound, kindName } from './progress.js?v=17.9';
+import { createPreview, frameAR } from './engine.js?v=17.11';
+import { createTimeline, fmtTC } from './timeline.js?v=17.11';
+import { attachTools, wireMic } from './tools.js?v=17.11';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.11';
+import { wireRefs, refsText } from './refs.js?v=17.11';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.11';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.11';
+import { openProgress, sound, kindName } from './progress.js?v=17.11';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -160,7 +160,10 @@ function showLink(seq, need) {
 /* ---------- load a project / switch sequence ---------- */
 async function load(data) {
   tl && tl.destroy(); tools && tools.destroy(); tl = tools = null;
-  P = data; Object.keys(orig).forEach(k => delete orig[k]); brandBase = JSON.stringify(P.brand || null); closeBrand();
+  P = data; P.sequences.forEach(s => { /* the project's frame size reaches every tab (kept out of the saved file) */
+    if (P.frame) Object.defineProperty(s, '_frame', { value: P.frame, configurable: true, writable: true, enumerable: false });
+    if (P.aspect) Object.defineProperty(s, '_aspect', { value: P.aspect, configurable: true, writable: true, enumerable: false }); });
+  Object.keys(orig).forEach(k => delete orig[k]); brandBase = JSON.stringify(P.brand || null); closeBrand();
   P.sequences.forEach(s => { orig[s.id] = JSON.parse(JSON.stringify(s.beats)); });
   savedSig = sig();
   $('#start').hidden = true; $('#work').hidden = false; $('#renderBtn').hidden = false; $('#applyAllBtn').hidden = false; $('#brandBtn').hidden = false; paintBrandBtn(); helperPing().then(helperLocate);
@@ -202,12 +205,13 @@ function mount(file) {
   if (!tr) applyLayers(S.beats, S.review.layers);
   paintTry();
   if (pv && pv.dispose) pv.dispose();
+  { const ar = frameAR(proj), mon = $('#monitor'); mon.style.setProperty('--ar', String(ar)); document.documentElement.style.setProperty('--sar', String(ar)); mon.classList.toggle('tall', ar < 1); }
   pv = createPreview($('#monitor'), proj, mediaURL);
   const ro = !!S.mirror;
   tl = createTimeline($('#timeline'), S, pv, { onChange: changedNow, onUndo: undo, status,
     onMedia: (k, m) => { if (!tools) return; if (k === 'move') tools.sync(); else if (k === 'select' && !ro) { tools.use('move'); tools.pick('m:' + m.id); } },
     onSelect: (keys, main) => { if (!tools || ro) return; if (keys.length) tools.use('move'); tools.selectKeys(keys, main); },
-    onLayers: ro ? null : setLayerOrder, onDelete: ro ? null : deleteLayer, onAddLayer: ro ? null : addLayer, onMute: ro ? null : muteLayers, ro });
+    onLayers: ro ? null : setLayerOrder, onBg: ro ? null : setBg, onDelete: ro ? null : deleteLayer, onAddLayer: ro ? null : addLayer, onMute: ro ? null : muteLayers, ro });
   tools = attachTools({ P: S, pv, tl, host: $('#monitor'), bar: $('#tools'), hint: $('#toolHint'), onChange: changedNow, onAddMedia: addMedia, mediaSrc, onDelete: ro ? null : deleteLayer });
   $('#tools').hidden = !!S.mirror; if (S.mirror) $('#toolHint').textContent = 'View only: this tab shows P1–P8 back to back, with every change you make in those tabs.';
   pv.video.addEventListener('timeupdate', markBeat); pv.video.addEventListener('seeked', markBeat);
@@ -219,15 +223,24 @@ function applyLayers(beats, L) { if (!L) return beats;
   beats.forEach(b => b.els.forEach((e, i) => { if (del.has(b.id + ':' + i)) e._del = true; }));
   (L.added || []).forEach(a => { const b = beats.find(x => a.t0 >= x.t0 && a.t0 < x.t1) || beats[beats.length - 1]; if (!b) return;
     b.els.push({ _uid: a.id, in: a.t0, out: a.t1, cls: 'uLayer', pos: 'left:0;right:0;top:62%;display:flex;justify-content:center', html: `<div class="uTxt">${esc(a.text)}</div>` }); });
+  /* right-click Background / Foreground: every key in L.bg sits on the other side of Richard from the plan */
+  const bgx = new Set(L.bg || []);
+  if (bgx.size) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (bgx.has(k)) e.bg = !e.bg; }));
   /* Mute (Shift+E): every key in L.mute is switched the other way from the plan (off ↔ on) */
   if (mute.size) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (mute.has(k)) e._off = !e.off; }));
   return beats; }
-const cleanLayers = R => { const L = R.layers; if (!L) return; ['deleted', 'added', 'order', 'mute'].forEach(x => { if (L[x] && !L[x].length) delete L[x]; }); if (!Object.keys(L).length) delete R.layers; };
+const cleanLayers = R => { const L = R.layers; if (!L) return; ['deleted', 'added', 'order', 'mute', 'bg'].forEach(x => { if (L[x] && !L[x].length) delete L[x]; }); if (!Object.keys(L).length) delete R.layers; };
 /* rebuild the preview + timeline, keeping the time, the tool and the selection */
 function remount(k) { if (!S || !pv) return; const t = pv.time(), m = tools && tools.mode ? tools.mode() : '';
   mount(KEEP); const go = () => pv.seek(t);
   go(); if (pv.video.readyState < 1) pv.video.addEventListener('loadedmetadata', go, { once: true });
   if (m && tools) tools.use(m); if (k) { tl.selectKey && tl.selectKey(k); if (m === 'move' && tools) tools.pick(k); } }
+/* right-click a layer: Background = behind Richard (Roto plate), Foreground = in front of him (Graphics) */
+function setBg(ks, toBg) { if (!S || S.mirror || !ks || !ks.length) return; const L = S.review.layers ||= {}; let n = 0;
+  const planBg = k => { if (k.startsWith('u:')) return false; const [bid, i] = k.split(':'); const b = (orig[S.id] || []).find(x => x.id === bid); return !!(b && b.els[+i] && b.els[+i].bg); };
+  ks.filter(k => !k.startsWith('m:')).forEach(k => { const list = L.bg ||= [], i = list.indexOf(k); if (toBg !== planBg(k)) { if (i < 0) list.push(k); } else if (i >= 0) list.splice(i, 1); n++; });
+  if (!n) return; cleanLayers(S.review); changedNow(); remount(ks[0]);
+  status((n > 1 ? n + ' layers' : 'Layer') + (toBg ? ' set to Background · behind Richard (Roto plate)' : ' set to Foreground · in front of Richard (Graphics)') + ' · Ctrl+Z to undo'); }
 function setLayerOrder(order, k) { if (!S || S.mirror) return; (S.review.layers ||= {}).order = order; changedNow(); remount(k); status('Layer moved · Ctrl+Z to undo'); }
 function deleteLayer(ks) { if (!S || S.mirror || !ks) return; const R = S.review; ks = [].concat(ks); let n = 0;
   ks.forEach(k => {
@@ -260,6 +273,10 @@ function layersText(s) { const L = s.review.layers; if (!L) return []; const out
     const off = L.mute.filter(k => !isOffInPlan(k)), on = L.mute.filter(isOffInPlan);
     if (off.length) out.push('Muted layers (Shift+E): keep them in the plan but switched off (set off: true on the element; never render them): ' + off.map(name).join('; '));
     if (on.length) out.push('Unmuted layers: switch them back on (remove off from the element): ' + on.map(name).join('; ')); }
+  if ((L.bg || []).length) { const pb = k => { const e = elAt(k); return !!(e && e.bg); };
+    const toB = L.bg.filter(k => !pb(k)), toF = L.bg.filter(pb);
+    if (toB.length) out.push('Set to Background (behind Richard: set bg: true on the element, render it in the Roto plate / scene layer): ' + toB.map(name).join('; '));
+    if (toF.length) out.push('Set to Foreground (in front of Richard: remove bg from the element, render it in the Graphics layer): ' + toF.map(name).join('; ')); }
   if ((L.order || []).length) out.push('Layer order I set (back → front, keep exactly; later = in front): ' + L.order.filter(k => !del.includes(k) && (!k.startsWith('u:') || added(k))).map(name).join(' · '));
   return out; }
 
@@ -904,6 +921,8 @@ document.addEventListener('keydown', e => { if (!(e.ctrlKey || e.metaKey)) retur
   if (k === 's') { e.preventDefault(); e.shiftKey ? saveAs() : save(); } else if (k === 'o') { e.preventDefault(); openPicker(); }
   else if (P && P.sequences.length > 1 && (e.key === 'PageDown' || e.key === 'PageUp')) { e.preventDefault(); const i = P.sequences.indexOf(S) + (e.key === 'PageDown' ? 1 : -1); if (P.sequences[i]) switchSeq(P.sequences[i].id); } }, true);
 window.addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
+/* v17.11: a press on the preview area clears any stray text selection */
+document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.monitor')) { const sl = window.getSelection(); if (sl && sl.rangeCount && !e.target.closest('input,textarea')) sl.removeAllRanges(); } }, true);
 $('#fileInput').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const d = normalize(JSON.parse(await f.text())); if (!d) throw new Error('not a planner project'); fh = null; await load(d); status('Opened ' + f.name + ' · use Save As… once to choose where it saves'); } catch (err) { console.error(err); await ask('Could not open: ' + err.message, 'OK', 'Close'); } };
 window.addEventListener('unhandledrejection', e => console.error('[Planner] error', e.reason));
 

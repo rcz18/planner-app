@@ -3,8 +3,8 @@
    📸 screenshot the preview anywhere in the part (as many as you want) → comment + camera tags on each →
    double-click a screenshot to draw on it (pen, line, arrow, box, circle).
    💡 Looks: Claude writes a few looks for one beat; this app takes their screenshots itself (no renders, few tokens). */
-import { snapshot, wireMic } from './tools.js?v=17.4';
-import { createPreview } from './engine.js?v=17.5';
+import { snapshot, wireMic } from './tools.js?v=17.11';
+import { createPreview, frameAR, frameWH } from './engine.js?v=17.11';
 
 const W = 960, H = 540;
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -44,6 +44,7 @@ export async function lookShot(S, beats, bid, look, src) {
   if (lookCache.has(key)) return lookCache.get(key);
   const job = (async () => {
     const host = document.createElement('div');
+    const [W, H] = frameWH(frameAR(S));
     host.style.cssText = `position:fixed;left:-30000px;top:0;width:${W}px;height:${H}px;overflow:hidden;background:#000;pointer-events:none`;
     document.body.appendChild(host);
     try {
@@ -143,6 +144,7 @@ export function openDirect(ctx) {
   function edit(sh, opts = {}) {
     closeAnnot();
     const box = ctx.monBox, mr = ctx.monitor.getBoundingClientRect(), br = box.getBoundingClientRect();
+    const [W, H] = sh && sh.wh ? sh.wh : frameWH(mr.width && mr.height ? mr.width / mr.height : 16 / 9);   // marks live in this W × H space
     const ov = document.createElement('div'); ov.className = 'annot';
     const place = () => { const mr2 = ctx.monitor.getBoundingClientRect(), br2 = box.getBoundingClientRect(); Object.assign(ov.style, { left: (mr2.left - br2.left) + 'px', top: (mr2.top - br2.top) + 'px', width: mr2.width + 'px', height: mr2.height + 'px' }); };
     Object.assign(ov.style, { left: (mr.left - br.left) + 'px', top: (mr.top - br.top) + 'px', width: mr.width + 'px', height: mr.height + 'px' });
@@ -177,7 +179,7 @@ export function openDirect(ctx) {
       if (a === 'undo') { marks.pop(); redraw(); } else if (a === 'clear') { marks = []; redraw(); }
       else if (a === 'close') closeAnnot();
       else if (a === 'save') { t.disabled = true; t.textContent = 'Saving…';
-        sh.marks = marks; sh.note = bar.querySelector('.annNote').value.trim();
+        sh.marks = marks; sh.wh = [W, H]; sh.note = bar.querySelector('.annNote').value.trim();
         try { if (!im.complete) await im.decode(); } catch (err) {}
         const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, W, H);
         try { x.drawImage(im, 0, 0, W, H); } catch (err) {} marks.forEach(m => drawMark(x, m));

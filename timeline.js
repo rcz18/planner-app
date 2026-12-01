@@ -1,14 +1,14 @@
 /* Premiere-style timeline: ruler, beats, words, V tracks (text / animation / scene), V1 video,
    camera keyframes and A1 audio. Drag a clip to move it, drag its edges to trim. */
-import { camAt, offOf } from './engine.js?v=17.9';
-import { wireMic } from './tools.js?v=17.9';
+import { camAt, offOf } from './engine.js?v=17.11';
+import { wireMic } from './tools.js?v=17.11';
 const FPS = 30;
 export const fmtTC = t => { t = Math.max(0, t); const f = Math.round(t * FPS), s = Math.floor(f / FPS), fr = f % FPS; return '00:00:' + String(s).padStart(2, '0') + ':' + String(fr).padStart(2, '0'); };
 const fmtS = t => t.toFixed(2) + ' s';
 const AUDIO = new Map();   // decoded audio of the last source file, shared by every sequence
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-export function createTimeline(box, project, pv, { onChange, onSelect, onUndo, onMedia, onLayers, onDelete, onAddLayer, onMute, status, ro: readOnly } = {}) {
+export function createTimeline(box, project, pv, { onChange, onSelect, onUndo, onMedia, onLayers, onBg, onDelete, onAddLayer, onMute, status, ro: readOnly } = {}) {
   const v = pv.video, BEATS = project.beats, W = project.words || [], DUR = project.duration;
   project.timeline = project.timeline || {};
   box.innerHTML = `
@@ -39,6 +39,7 @@ export function createTimeline(box, project, pv, { onChange, onSelect, onUndo, o
   </div>
   <div class="kfEd" hidden></div>
   <div class="mkPop" hidden></div>
+  <div class="tlCtx" hidden></div>
   <div class="tlBody"><div class="tlHeads"></div><div class="tlScroll"><div class="tlInner"><div class="tlPH"><i></i></div></div></div></div>`;
   const heads = box.querySelector('.tlHeads'), scroll = box.querySelector('.tlScroll'), inner = box.querySelector('.tlInner'), ph = box.querySelector('.tlPH');
   const tcEl = box.querySelector('.tlTC'), selEl = box.querySelector('.tlSel'), zoomIn = box.querySelector('.tlZoom input');
@@ -169,7 +170,9 @@ export function createTimeline(box, project, pv, { onChange, onSelect, onUndo, o
   const snapPts = skip => { const p = [now(), 0, DUR]; BEATS.forEach(b => p.push(b.t0, Math.min(b.t1, DUR))); W.forEach(w => p.push(w[0], w[1])); clips.forEach(c => { if (c !== skip) p.push(c.st.in, c.st.out); }); return p; };
   function snapT(t, skip) { if (!snap) return Math.round(t * FPS) / FPS; const th = 7 / pps; let best = null; snapPts(skip).forEach(p => { if (Math.abs(p - t) < th && (best === null || Math.abs(p - t) < Math.abs(best - t))) best = p; }); return best !== null ? best : Math.round(t * FPS) / FPS; }
   let drag = null;
-  inner.addEventListener('pointerdown', ev => { const el = ev.target.closest('.clip.cG,.clip.cS'); if (!el) return; ev.preventDefault(); const c = clips.find(x => x.k === el.dataset.k); if (!c || c.guide) return;
+  inner.addEventListener('pointerdown', ev => { const el = ev.target.closest('.clip.cG,.clip.cS'); if (!el) return; ev.preventDefault();
+    if (ev.button === 2) { openCtx(ev, el); return; }   // right-click: Background / Foreground menu
+    const c = clips.find(x => x.k === el.dataset.k); if (!c || c.guide) return;
     /* Shift+click adds / removes a layer; dragging one of the selected layers moves them all */
     const keepGroup = !ev.shiftKey && sels.has(c) && sels.size > 1;
     if (ev.shiftKey) select(c, true); else if (!keepGroup) select(c); else { sel = c; showSel(); }
@@ -418,6 +421,23 @@ export function createTimeline(box, project, pv, { onChange, onSelect, onUndo, o
   box.querySelector('.tlMark').onclick = addMark;
   const onDocDown2 = ev => { if (mkOpen && !ev.target.closest('.mkPop,.mk,.tlMark')) closeMark(); }; document.addEventListener('pointerdown', onDocDown2);
 
+  /* right-click a layer: Background (behind Richard, Roto plate) or Foreground (in front, Graphics) */
+  const ctxM = box.querySelector('.tlCtx'); let ctxKeys = null;
+  const closeCtx = () => { ctxM.hidden = true; ctxKeys = null; };
+  inner.addEventListener('contextmenu', ev => { if (ev.target.closest('.clip')) ev.preventDefault(); });
+  function openCtx(ev, el) {
+    const c = clips.find(x => x.k === el.dataset.k); if (!c || c.guide || readOnly || !onBg) return;
+    if (!sels.has(c)) select(c);
+    const list = [...sels].filter(x => !x.guide); ctxKeys = list.map(x => x.k); const allBg = list.every(x => x.bg), allFg = list.every(x => !x.bg);
+    const n = list.length > 1 ? ` <small>${list.length} layers</small>` : '';
+    ctxM.innerHTML = `<button type="button" data-bg="1" class="${allBg ? 'on' : ''}"><i class="dot bgd"></i>Background${n}<em>behind Richard · Roto plate</em></button>` +
+      `<button type="button" data-bg="0" class="${allFg ? 'on' : ''}"><i class="dot fgd"></i>Foreground${n}<em>in front of Richard · Graphics</em></button>`;
+    ctxM.hidden = false; const bx = box.getBoundingClientRect(), mw = ctxM.offsetWidth || 260, mh = ctxM.offsetHeight || 80;
+    ctxM.style.left = Math.max(4, Math.min(bx.width - mw - 4, ev.clientX - bx.left)) + 'px'; ctxM.style.top = Math.max(4, Math.min(bx.height - mh - 4, ev.clientY - bx.top)) + 'px'; }
+  ctxM.addEventListener('click', ev => { const b = ev.target.closest('[data-bg]'); if (!b) return; const ks = ctxKeys; closeCtx(); if (ks && ks.length) onBg(ks, b.dataset.bg === '1'); });
+  const onDocDown3 = ev => { if (!ctxM.hidden && !ev.target.closest('.tlCtx')) closeCtx(); }; document.addEventListener('pointerdown', onDocDown3, true);
+  const onCtxKey = ev => { if (ev.key === 'Escape' && !ctxM.hidden) { ev.stopPropagation(); closeCtx(); } }; document.addEventListener('keydown', onCtxKey, true);
+
   /* re-read your timeline edits after an undo */
   function sync() { if (mkOpen && !marks().some(x => x.id === mkOpen)) closeMark(); clips.forEach(c => { const s = project.timeline[c.k]; c.st = s ? { in: +s.in, out: +s.out, off: +(s.off || 0) } : { in: c.o.in, out: c.o.out, off: 0 }; apply(c); }); pv.refresh(); draw(); showSel(); showKf(); }
   const ro = new ResizeObserver(() => setZoom(+zoomIn.value)); ro.observe(scroll);
@@ -425,5 +445,5 @@ export function createTimeline(box, project, pv, { onChange, onSelect, onUndo, o
   return { seek, togglePlay, changesText, vcutText, sync, redraw: () => draw(), now, isLocked, deleteSel, addMark,
     markSel: keys => { sels = new Set(clips.filter(c => keys.includes(c.k))); sel = sels.size ? [...sels].pop() : null; if (sel) msel = null; paintSel(); },
     selectKey: k => { const c = clips.find(x => x.k === k); if (c) { select(c); const el = inner.querySelector(`.clip[data-k="${CSS.escape(k)}"]`); if (el) { const x = el.offsetLeft; if (x < scroll.scrollLeft || x > scroll.scrollLeft + scroll.clientWidth - 40) scroll.scrollLeft = x - 60; el.scrollIntoView({ block: 'nearest' }); } } },
-    selectMedia: id => { msel = id; if (id) { sels = new Set(); sel = null; paintSel(); } drawMine(); showSel(); }, destroy() { alive = false; closeMark(); document.removeEventListener('pointerdown', onDocDown2); document.removeEventListener('keydown', onKey); ro.disconnect(); gEl.remove(); document.removeEventListener('pointerdown', onDocDown); } };
+    selectMedia: id => { msel = id; if (id) { sels = new Set(); sel = null; paintSel(); } drawMine(); showSel(); }, destroy() { alive = false; closeMark(); closeCtx(); document.removeEventListener('pointerdown', onDocDown2); document.removeEventListener('pointerdown', onDocDown3, true); document.removeEventListener('keydown', onCtxKey, true); document.removeEventListener('keydown', onKey); ro.disconnect(); gEl.remove(); document.removeEventListener('pointerdown', onDocDown); } };
 }

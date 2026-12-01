@@ -2,8 +2,8 @@
    (no renders, few tokens), a short read and the skill that fits it best.
    ☆ Like keeps one in your Liked list (all projects); Choose + Apply has Claude build the part from it;
    🔄 Generate 4 new asks for a fresh batch. */
-import { snapshot } from './tools.js?v=17.4';
-import { createPreview } from './engine.js?v=17.5';
+import { snapshot } from './tools.js?v=17.11';
+import { createPreview, frameAR, frameWH } from './engine.js?v=17.11';
 
 const W = 960, H = 540;
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -38,6 +38,7 @@ export function ideaShot(S, beats, idea, t, src) {
   if (cache.has(key)) return cache.get(key);
   const job = (async () => {
     const host = document.createElement('div');
+    const [W, H] = frameWH(frameAR(S));
     host.style.cssText = `position:fixed;left:-30000px;top:0;width:${W}px;height:${H}px;overflow:hidden;background:#000;pointer-events:none`;
     document.body.appendChild(host);
     try {
@@ -62,7 +63,8 @@ export function ideaShot(S, beats, idea, t, src) {
 }
 async function small(dataURL) {   // a little picture for the Liked list
   const im = new Image(); im.src = dataURL; await im.decode();
-  const c = document.createElement('canvas'); c.width = 480; c.height = 270; c.getContext('2d').drawImage(im, 0, 0, 480, 270); return c.toDataURL('image/jpeg', 0.72);
+  const [w, h] = frameWH((im.naturalWidth || 16) / (im.naturalHeight || 9), 480);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(im, 0, 0, w, h); return c.toDataURL('image/jpeg', 0.72);
 }
 
 /* ---------- the window ----------
