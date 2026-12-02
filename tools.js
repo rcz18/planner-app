@@ -6,6 +6,8 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, mediaSrc, onDelete }) {
   const R = P.review; R.moves ||= {}; R.cams ||= []; R.drawings ||= []; R.media ||= [];
   const root = host.shadowRoot, fr = pv.frame, v = pv.video;
+  /* v17.13: every listener below goes away on destroy(). Before, the Move / Zoom tools of tabs you visited earlier (H1, H2…) kept listening on the shared preview and changed those tabs when you dragged or scrolled in another tab. */
+  const AC = new AbortController(), OFF = { signal: AC.signal };
   const st = document.createElement('style');
   st.textContent = `.frame.pa-move .ov.on{pointer-events:auto;cursor:move}.frame.pa-move .ov.on:hover{outline:1px dashed rgba(255,255,255,.6);outline-offset:3px}
   .frame.pa-cam{cursor:grab}.frame.pa-cam:active{cursor:grabbing}
@@ -146,7 +148,7 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
       mdrag = { x0: ev.clientX, y0: ev.clientY, m0: new Map(group.map(g => [g, isM(g) ? { x: mEntry(g).x, y: mEntry(g).y } : { ...(R.moves[g] || { x: 0, y: 0, s: 1 }) }])), moved: false, k, solo: !ev.shiftKey && group.length > 1 };
       fr.setPointerCapture(ev.pointerId); }
     else if (mode === 'cam' || (!mode && ev.button === 0)) { if (!mode && ev.composedPath().some(n => n.classList && n.classList.contains('pa-media'))) return; ev.preventDefault(); cdrag = { x0: ev.clientX, y0: ev.clientY, k0: null, k: null }; fr.setPointerCapture(ev.pointerId); }
-  });
+  }, OFF);
   root.addEventListener('pointermove', ev => {
     if (mode === 'move' && rdrag) { const q = Math.hypot(ev.clientX - rdrag.cx, ev.clientY - rdrag.cy) / rdrag.d0; rdrag.s0.forEach((s0, k) => scaleKey(k, s0 * q)); redraw(); return; }
     if (mode === 'move' && mdrag) { const dx = cqw(ev.clientX - mdrag.x0), dy = cqw(ev.clientY - mdrag.y0); if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
@@ -154,14 +156,14 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
       mdrag.m0.forEach((m0, k) => { if (isM(k)) { const m = mEntry(k); if (m) { m.x = +(m0.x + dx).toFixed(2); m.y = +(m0.y + dy).toFixed(2); } } else R.moves[k] = { x: +((+m0.x || 0) + dx).toFixed(2), y: +((+m0.y || 0) + dy).toFixed(2), s: +m0.s || 1 }; });
       redraw(); }
     else if ((mode === 'cam' || !mode) && cdrag) { if (!cdrag.k) { if (Math.abs(ev.clientX - cdrag.x0) + Math.abs(ev.clientY - cdrag.y0) < 4) return; v.pause(); cdrag.k = camKey(); cdrag.k0 = { ...cdrag.k }; } cdrag.k.x = +(cdrag.k0.x + (ev.clientX - cdrag.x0) * 100 / fr.clientWidth).toFixed(2); cdrag.k.y = +(cdrag.k0.y + (ev.clientY - cdrag.y0) * 100 / fr.clientHeight).toFixed(2); pv.render(pv.time()); paintHint(); }
-  });
+  }, OFF);
   root.addEventListener('pointerup', () => { if (rdrag) { rdrag = null; changed(); }
     if (mdrag) { const d = mdrag; mdrag = null; if (d.moved) changed(); else if (d.solo) pick(d.k); }
-    if (cdrag) { const moved = !!cdrag.k; cdrag = null; if (moved) { changed(); tl.redraw(); } else if (!mode) { if (v.paused) pv.playFrom(pv.time()); else v.pause(); } } });
+    if (cdrag) { const moved = !!cdrag.k; cdrag = null; if (moved) { changed(); tl.redraw(); } else if (!mode) { if (v.paused) pv.playFrom(pv.time()); else v.pause(); } } }, OFF);
   host.addEventListener('wheel', ev => {   // on the light-DOM host: Chrome may skip wheel listeners that sit only on a shadow root
     if (mode === 'move' && sel) { ev.preventDefault(); setScale(scaleOf(sel) * (ev.deltaY < 0 ? 1.05 : 1 / 1.05)); changed(); }
     else if (mode === 'cam' || !mode) { ev.preventDefault(); v.pause(); const k = camKey(); k.s = +Math.max(1, Math.min(4, k.s * (ev.deltaY < 0 ? 1.04 : 1 / 1.04))).toFixed(3); pv.render(pv.time()); paintHint(); changed(); tl.redraw(); }
-  }, { passive: false });
+  }, { passive: false, signal: AC.signal });
   /* ---------- Zoom / Pan: one key per frame time ---------- */
   let cdrag = null;
   const tNow = () => Math.round(pv.time() * FPS) / FPS;
@@ -195,15 +197,15 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
   }
   /* scrub a number like Premiere: drag left / right (Shift = 10×), or click it to type */
   hint.addEventListener('pointerdown', e => { const em = e.target.closest && e.target.closest('.pf em'); if (!em || em.querySelector('input') || !group.length) return;
-    e.preventDefault(); scrub = { em, f: em.dataset.f, x0: e.clientX, v0: parseFloat(em.textContent), moved: false }; em.setPointerCapture(e.pointerId); em.classList.add('on'); });
+    e.preventDefault(); scrub = { em, f: em.dataset.f, x0: e.clientX, v0: parseFloat(em.textContent), moved: false }; em.setPointerCapture(e.pointerId); em.classList.add('on'); }, OFF);
   hint.addEventListener('pointermove', e => { if (!scrub) return; const d = e.clientX - scrub.x0; if (!scrub.moved && Math.abs(d) < 3) return; scrub.moved = true;
-    const step = (scrub.f === 's' ? 0.5 : 1) * (e.shiftKey ? 10 : 1); const val = scrub.v0 + d * step; setField(scrub.f, val); scrub.em.textContent = (scrub.f === 's' ? Math.max(20, Math.min(500, val)) : val).toFixed(1); });
+    const step = (scrub.f === 's' ? 0.5 : 1) * (e.shiftKey ? 10 : 1); const val = scrub.v0 + d * step; setField(scrub.f, val); scrub.em.textContent = (scrub.f === 's' ? Math.max(20, Math.min(500, val)) : val).toFixed(1); }, OFF);
   hint.addEventListener('pointerup', () => { if (!scrub) return; const s = scrub; scrub = null; s.em.classList.remove('on');
     if (s.moved) { changed(); paintFields(); return; }
     const inp = document.createElement('input'); inp.type = 'text'; inp.value = s.em.textContent; s.em.textContent = ''; s.em.appendChild(inp); inp.focus(); inp.select();
     const done = ok => { if (inp._done) return; inp._done = true; const val = parseFloat(inp.value); inp.remove(); if (ok && Number.isFinite(val)) { setField(s.f, val); changed(); } paintFields(); };
     inp.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') done(true); else if (ev.key === 'Escape') done(false); });
-    inp.addEventListener('blur', () => done(true)); });
+    inp.addEventListener('blur', () => done(true)); }, OFF);
   hint.onclick = e => { const a = e.target.dataset && e.target.dataset.h; if (!a) return;
     if (a === 'mnote') return;
     if (a === 'cx' || a === 'cy' || a === 'cc') { centerSel(a !== 'cy', a !== 'cx'); return; }
@@ -212,10 +214,10 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
     if (a === 'cdel') { const t = tNow(); R.cams = R.cams.filter(x => Math.abs(x.t - t) >= 0.5 / FPS); P.review.cams = R.cams; }
     if (a === 'cclear') { const b = beatAt(tNow()); R.cams = R.cams.filter(x => !(x.t >= b.t0 && x.t < b.t1)); P.review.cams = R.cams; }
     pv.render(pv.time()); tl.redraw(); paintHint(); changed(); };
-  hint.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.h === 'mnote' && isM(sel)) { mEntry(sel).note = e.target.value; } });
-  hint.addEventListener('focusout', e => { if (e.target.dataset && e.target.dataset.h === 'mnote') changed(); });
-  v.addEventListener('seeked', () => { if (mode) paintHint(); placeBox(); });
-  window.addEventListener('resize', placeBox);
+  hint.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.h === 'mnote' && isM(sel)) { mEntry(sel).note = e.target.value; } }, OFF);
+  hint.addEventListener('focusout', e => { if (e.target.dataset && e.target.dataset.h === 'mnote') changed(); }, OFF);
+  v.addEventListener('seeked', () => { if (mode) paintHint(); placeBox(); }, OFF);
+  window.addEventListener('resize', placeBox, OFF);
 
   /* ---------- Draw ---------- */
   let canvas = null, dbar = null, color = '#FF7A1A';
@@ -268,7 +270,7 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
     R.drawings.filter(d => d.beat === bid).forEach(d => { s += ` · drawing at 0:${d.t.toFixed(1)}${d.note ? ': ' + d.note : ''} (sketch in project file)`; });
     return s; };
   renderMedia();
-  return { text, mode: () => mode, use(m) { if (mode !== m) setMode(m); }, pick(k) { if (k && elOf(k)) pick(k); }, selectKeys(keys, main) { const ks = (keys || []).filter(movable); group = ks; sel = ks.includes(main) ? main : (ks[ks.length - 1] || null); if (sel && group[group.length - 1] !== sel) { group = group.filter(x => x !== sel).concat(sel); } paintSelClass(); hint._sel = null; paintHint(); placeBox(); }, shot() { v.pause(); return snapshot(fr, root, v); }, idle() { if (mode) setMode(mode); }, sync() { pv.applyMoves(); renderMedia(); group = group.filter(k => elOf(k)); if (sel && !elOf(sel)) sel = group[group.length - 1] || null; paintSelClass(); hint._sel = null; placeBox(); paintHint(); pv.render(pv.time()); }, destroy() { mAlive = false; mediaEls.forEach(d => d.remove()); closeDraw(); box.remove(); window.removeEventListener('resize', placeBox); document.removeEventListener('keydown', onKey, true); bar.innerHTML = ''; hint.textContent = ''; } };
+  return { text, mode: () => mode, use(m) { if (mode !== m) setMode(m); }, pick(k) { if (k && elOf(k)) pick(k); }, selectKeys(keys, main) { const ks = (keys || []).filter(movable); group = ks; sel = ks.includes(main) ? main : (ks[ks.length - 1] || null); if (sel && group[group.length - 1] !== sel) { group = group.filter(x => x !== sel).concat(sel); } paintSelClass(); hint._sel = null; paintHint(); placeBox(); }, shot() { v.pause(); return snapshot(fr, root, v); }, idle() { if (mode) setMode(mode); }, sync() { pv.applyMoves(); renderMedia(); group = group.filter(k => elOf(k)); if (sel && !elOf(sel)) sel = group[group.length - 1] || null; paintSelClass(); hint._sel = null; placeBox(); paintHint(); pv.render(pv.time()); }, destroy() { AC.abort(); st.remove(); mAlive = false; mediaEls.forEach(d => d.remove()); closeDraw(); box.remove(); window.removeEventListener('resize', placeBox); document.removeEventListener('keydown', onKey, true); bar.innerHTML = ''; hint.textContent = ''; } };
 }
 
 /* a picture of the exact shot (video + graphics + your drawing), so Claude sees what you saw */
