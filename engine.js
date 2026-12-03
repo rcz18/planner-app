@@ -18,7 +18,7 @@ export function frameAR(p) {
 }
 /* a canvas / picture size for that frame: the long side is L */
 export const frameWH = (ar, L = 960) => ar >= 1 ? [L, Math.round(L / ar)] : [Math.round(L * ar), L];
-/* v17.16: ease curves. A key's [6] is how the camera gets to it: 'e' smooth, '' linear, 'b:x1,x2' = cubic-bezier(x1,0,x2,1) (Motion-style presets) */
+/* v17.17: ease curves. A key's [6] is how the camera gets to it: 'e' smooth, '' linear, 'b:x1,x2' = cubic-bezier(x1,0,x2,1) (Motion-style presets) */
 export function bezEase(x1, x2, f) { if (f <= 0) return 0; if (f >= 1) return 1;
   const bx = u => 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u, by = u => 3 * (1 - u) * u * u + u * u * u;
   let lo = 0, hi = 1, u = f; for (let i = 0; i < 30; i++) { u = (lo + hi) / 2; if (bx(u) < f) lo = u; else hi = u; } return by(u); }
@@ -51,7 +51,7 @@ function loadMatte(m, onReady) {
 }
 
 /* host: an element in the app. project: the parsed .planner file. src: object URL of the video. */
-/* v17.16: a B-roll layer = a real stock clip (e.broll). Right-click it on the timeline to swap in one of its alternatives (e.broll._pick = index in alts). */
+/* v17.17: a B-roll layer = a real stock clip (e.broll). Right-click it on the timeline to swap in one of its alternatives (e.broll._pick = index in alts). */
 export function brollNow(e) { const b = e && e.broll; if (!b) return null; const i = b._pick; if (Number.isInteger(i) && i >= 0 && b.alts && b.alts[i]) return { ...b, ...b.alts[i] }; return b; }
 export function createPreview(host, project, src, opts) {
   opts = opts || {};

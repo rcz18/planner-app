@@ -1,11 +1,11 @@
-import { createPreview, frameAR } from './engine.js?v=17.16';
-import { createTimeline, fmtTC } from './timeline.js?v=17.16';
-import { attachTools, wireMic } from './tools.js?v=17.16';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.16';
-import { wireRefs, refsText } from './refs.js?v=17.16';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.16';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.16';
-import { openProgress, sound, kindName } from './progress.js?v=17.16';
+import { createPreview, frameAR } from './engine.js?v=17.17';
+import { createTimeline, fmtTC } from './timeline.js?v=17.17';
+import { attachTools, wireMic } from './tools.js?v=17.17';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.17';
+import { wireRefs, refsText } from './refs.js?v=17.17';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.17';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.17';
+import { openProgress, sound, kindName } from './progress.js?v=17.17';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -228,7 +228,7 @@ function applyLayers(beats, L) { if (!L) return beats;
   /* right-click Background / Foreground: every key in L.bg sits on the other side of Richard from the plan */
   const bgx = new Set(L.bg || []);
   if (bgx.size) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (bgx.has(k)) { e.bg = !e.bg; e._own = !!e.bg; } }));
-  /* v17.16 B-roll swap (right-click a 🎞 clip): L.swap[key] = index in broll.alts (-1 = Claude's pick) */
+  /* v17.17 B-roll swap (right-click a 🎞 clip): L.swap[key] = index in broll.alts (-1 = Claude's pick) */
   const sw = L.swap || {};
   if (Object.keys(sw).length) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (e.broll && sw[k] !== undefined) e.broll = { ...e.broll, _pick: +sw[k] }; }));
   /* Mute (Shift+E): every key in L.mute is switched the other way from the plan (off ↔ on) */
@@ -246,7 +246,7 @@ function setBg(ks, toBg) { if (!S || S.mirror || !ks || !ks.length) return; cons
   ks.filter(k => !k.startsWith('m:')).forEach(k => { const list = L.bg ||= [], i = list.indexOf(k); if (toBg !== planBg(k)) { if (i < 0) list.push(k); } else if (i >= 0) list.splice(i, 1); n++; });
   if (!n) return; cleanLayers(S.review); changedNow(); remount(ks[0]);
   status((n > 1 ? n + ' layers' : 'Layer') + (toBg ? ' set to Background · behind Richard, its own layer in Premiere' : ' set to Foreground · in front of Richard (Graphics)') + ' · Ctrl+Z to undo'); }
-/* v17.16: right-click a 🎞 B-roll clip → pick one of its alternatives (i = index in broll.alts, -1 = back to Claude's pick) */
+/* v17.17: right-click a 🎞 B-roll clip → pick one of its alternatives (i = index in broll.alts, -1 = back to Claude's pick) */
 function setSwap(k, i) { if (!S || S.mirror || !k) return; const [bid, ix] = k.split(':'); const b = (orig[S.id] || []).find(x => x.id === bid), e = b && b.els[+ix];
   if (!e || !e.broll) return; const L = S.review.layers ||= {}; L.swap ||= {};
   if (i < 0) delete L.swap[k]; else L.swap[k] = i; cleanLayers(S.review); changedNow(); remount(k);
@@ -713,6 +713,7 @@ function summary(kind) {
   refsText(S, orig[S.id]).forEach(x => L.push(x));
   if ((R.general || '').trim()) L.push('General: ' + R.general.trim());
   if (brandText(P)) L.push(brandText(P));
+  if (kind === 'apply' && brollText(S)) L.push(brollText(S).trim());
   return L.join('\n');
 }
 async function send(kind) {
@@ -736,14 +737,15 @@ $('#renderBtn').onclick = async () => {
   const R = S.review, edits = Object.values(R.picks).filter(Boolean).length + Object.values(R.notes).filter(x => x && x.trim()).length + Object.keys(S.timeline).length + Object.keys(R.moves || {}).length + (R.cams || []).length + (R.drawings || []).length + ((R.general || '').trim() ? 1 : 0) + layerCount(R) + markCount(R);
   if (edits && !(await ask(`${seqName()} has notes or edits that Claude hasn't done yet. Export ${S.version || 'this version'} as it is now (your notes are ignored)?`, 'Export as is', 'Cancel'))) return;
   const sent0 = S.review.sent; markSent(S);
-  const ok = await save({ kind: 'apply', sequence: S.id, at: new Date().toISOString(), summary: `Export ${seqName()} ${S.version || ''}: render exactly as it is in the planner and apply it to its Premiere sequence. No plan changes.${muteText(S)}${ownText(S)}` });
+  const ok = await save({ kind: 'apply', sequence: S.id, at: new Date().toISOString(), summary: `Export ${seqName()} ${S.version || ''}: render exactly as it is in the planner and apply it to its Premiere sequence. No plan changes.${muteText(S)}${ownText(S)}${brollText(S)}` });
   if (!ok) { S.review.sent = sent0; return; }
   const line = `/planner export ${seqName()}`;
   jobs[seqName().toLowerCase()] = { seq: seqName(), pct: 0, step: 'Waiting for Claude', state: 'waiting', since: new Date().toISOString() };
   /* Export goes to Claude Code on this computer (Planner Helper) like Revise; without the helper it is copied for the Claude chat */
   const mode = await dispatch(line, [seqName()]);
   if (mode !== 'code') jobs[seqName().toLowerCase()].step = 'Paste the line in the Claude chat';
-  $('#sendMsg').innerHTML = `Export for <b>${esc(seqName())} ${esc(S.version || '')}</b> saved ✓ ` + sentText(mode, line, 'Keep Premiere open with the Claude Apply panel.');
+  const nb = brollList(S).length;
+  $('#sendMsg').innerHTML = `Export for <b>${esc(seqName())} ${esc(S.version || '')}</b> saved ✓ ` + sentText(mode, line, `Keep Premiere open with the Claude Apply panel.${nb ? ` Claude downloads ${nb} stock clip${nb > 1 ? 's' : ''} into Downloads and places ${nb > 1 ? 'them' : 'it'} on ${nb > 1 ? 'their' : 'its'} own track${nb > 1 ? 's' : ''}.` : ''}`);
   status(mode === 'code' ? 'Claude Code is exporting ' + seqName() : mode === 'copied' ? 'Copied: ' + line : 'Saved');
   paintTabs(); pollSoon();
 };
@@ -756,6 +758,17 @@ function ownKeys(s) { const L = (s.review || {}).layers || {}, flip = new Set(L.
   return out; }
 function ownText(s) { const ks = ownKeys(s); if (!ks.length) return '';
   return ` My own Background layers (right-click): ${ks.join(', ')}: render ONLY these, with alpha, as their own file “<hook render name> - Background.mov” on their own video track above the Roto plate and below Graphics (move Graphics up a track if it sits right there). Keep them out of the Roto plate, the Camera and the Graphics file. Mark each one ownLayer: true in the plan.`; }
+/* v17.17: Export / Apply must bring the stock in. Every live B-roll layer (with the user's swap) is listed with times and source;
+   Claude downloads the licensed file into the project's Downloads folder, places it on its own track and checks it, and never skips one silently. */
+function brollList(s) { const L = (s.review || {}).layers || {}, del = new Set(L.deleted || []), mute = new Set(L.mute || []), sw = L.swap || {}, off = (s.place && +s.place.at) || 0, out = [];
+  (orig[s.id] || []).forEach(b => b.els.forEach((e, i) => { const k = b.id + ':' + i; if (!e.broll || e._del || del.has(k)) return; if (mute.has(k) ? !e.off : e.off) return;
+    const B = e.broll, j = Object.prototype.hasOwnProperty.call(sw, k) ? sw[k] : B._pick, x = Number.isInteger(j) && j >= 0 && (B.alts || [])[j] ? { ...B, ...B.alts[j] } : B;
+    const mv = ((s.review || {}).moves || {})[k], t = s.timeline && s.timeline[k], tin = t && t.in != null ? t.in : e.in, tout = t && t.out != null ? t.out : e.out;
+    out.push({ k, name: x.name || x.file, src: x.src || '', url: x.url || '', file: x.file || '', at: +(x.at || 0), tin, tout, seqIn: +(tin + off).toFixed(3), seqOut: +(tout + off).toFixed(3), pos: e.pos || 'inset:0', css: x.css || '', bg: !!e.bg, move: mv || null, slip: t && +t.off ? +t.off : 0 }); }));
+  return out; }
+function brollText(s) { const list = brollList(s); if (!list.length) return '';
+  return `\nB-ROLL TO DOWNLOAD AND PLACE (${list.length}, required, do not skip): for each one, download the LICENSED full file (Envato: Download, license it for this project; Motion Array: Download) into the project's Downloads folder first, then place it with a Claude Apply job as its own clip on its own video track (never baked into the graphics render), starting at the sequence time below with that source in-point, framed like the plan (pos / crop / object-position / grayscale as given, Crop effect for split panels, Black & White or Lumetri saturation 0 for grayscale). Then probe the sequence and confirm every one is there. If a download or placement fails, stop and say which one (planner-status state "error"); never report Done with a clip missing.\n` +
+    list.map((x, n) => `${n + 1}. ${x.k} “${x.name}” (${x.src}${x.url ? ' ' + x.url : ''}) · tab ${x.tin.toFixed(3)}–${x.tout.toFixed(3)} s = sequence ${x.seqIn.toFixed(3)}–${x.seqOut.toFixed(3)} s · source in ${x.at.toFixed(2)} s · pos ${x.pos}${x.css ? ' · ' + x.css : ''}${x.bg ? ' · Background (behind the presenter)' : ''}${x.move ? ' · your move ' + JSON.stringify(x.move) : ''}${x.slip ? ' · your slip ' + x.slip + ' s' : ''}`).join('\n'); }
 function muteText(s) { const L = (s.review || {}).layers, off = []; (orig[s.id] || []).forEach(b => b.els.forEach((e, i) => { const k = b.id + ':' + i, m = L && (L.mute || []).includes(k); if (m ? !e.off : e.off) off.push(k); }));
   return off.length ? ` Muted layers (switched off, do not render them): ${off.join(', ')}.` : ''; }
 /* ---------- edits: count, undo / redo (Ctrl+Z / Ctrl+Y) ---------- */
@@ -876,7 +889,7 @@ async function addMedia(t) {
   S.review.media.push(m); tl && tl.redraw(); status(`Added ${file.name} at ${t.toFixed(2)} s · drag it, resize it, and write a note for Claude`);
   return m;
 }
-/* v17.16: B-roll files (and their thumbnails) live in the project folder, e.g. "Planner App/broll/P2 gym 01.mp4" */
+/* v17.17: B-roll files (and their thumbnails) live in the project folder, e.g. "Planner App/broll/P2 gym 01.mp4" */
 const brollSrc = f => f ? (/^(data:|blob:|https?:)/.test(f) ? f : mediaSrc({ id: f, file: f })) : '';
 const speakerName = () => (S && S.speaker) || P.speaker || (/impact/i.test((P.name || '') + ' ' + (P.client || '')) ? 'Richard' : 'the speaker');
 async function mediaSrc(m) { const key = m.file || m.id; if (m.data) return m.data; if (mediaCache.has(key)) return mediaCache.get(key); if (mediaCache.has(m.id)) return mediaCache.get(m.id);

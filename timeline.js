@@ -1,7 +1,7 @@
 /* Premiere-style timeline: ruler, beats, words, V tracks (text / animation / scene), V1 video,
    camera keyframes and A1 audio. Drag a clip to move it, drag its edges to trim. */
-import { camAt, offOf, brollNow, bezEase } from './engine.js?v=17.16';
-import { wireMic } from './tools.js?v=17.16';
+import { camAt, offOf, brollNow, bezEase } from './engine.js?v=17.17';
+import { wireMic } from './tools.js?v=17.17';
 const FPS = 30;
 export const fmtTC = t => { t = Math.max(0, t); const f = Math.round(t * FPS), s = Math.floor(f / FPS), fr = f % FPS; return '00:00:' + String(s).padStart(2, '0') + ':' + String(fr).padStart(2, '0'); };
 const fmtS = t => t.toFixed(2) + ' s';
@@ -331,7 +331,7 @@ export function createTimeline(box, project, pv, opts = {}) {
   const r3 = x => Math.round(x * 1000) / 1000;
   const ukeyAt = t => ukeys().find(k => Math.abs(k.t - t) < 0.5 / FPS);
   const easeOf = c => c[5] ? 'cut' : c[6] === 'e' ? 'smooth' : (typeof c[6] === 'string' && c[6].startsWith('b:')) ? c[6] : 'lin';
-  /* v17.16: every cut starts its own camera line; keys can be multi-selected (Shift+click), eased with presets, copied and pasted between clips */
+  /* v17.17: every cut starts its own camera line; keys can be multi-selected (Shift+click), eased with presets, copied and pasted between clips */
   const bounds = () => pv.camBounds ? pv.camBounds() : [];
   const segOf = t => { let s0 = 0, s1 = DUR; for (const b of bounds()) { if (b <= t + 1e-6) s0 = b; else { s1 = b; break; } } return [s0, Math.min(s1, DUR)]; };
   let kMulti = new Set();                       // extra selected keys (times), with kSel
@@ -477,7 +477,7 @@ export function createTimeline(box, project, pv, opts = {}) {
     ctxM.querySelectorAll('img[data-thumb]').forEach(im => { const f = im.dataset.thumb; if (opts.resolve) Promise.resolve(opts.resolve(f)).then(u => { if (u) im.src = u; }).catch(() => {}); });
     ctxM.hidden = false; const bx = box.getBoundingClientRect(), mw = ctxM.offsetWidth || 260, mh = ctxM.offsetHeight || 80;
     ctxM.style.left = Math.max(4, Math.min(bx.width - mw - 4, ev.clientX - bx.left)) + 'px'; ctxM.style.top = Math.max(4, Math.min(bx.height - mh - 4, ev.clientY - bx.top)) + 'px'; }
-  /* v17.16: B-roll alternatives (right-click a 🎞 clip): the first row is Claude's pick, the rest are the other options; click one to swap it in */
+  /* v17.17: B-roll alternatives (right-click a 🎞 clip): the first row is Claude's pick, the rest are the other options; click one to swap it in */
   function altsHTML(c) { const e = c && c.e, B = e && e.broll; if (!B || !B.alts || !B.alts.length || !opts.onSwap) return '';
     const cur = Number.isInteger(B._pick) ? B._pick : -1;
     const row = (x, i) => `<button type="button" class="alt${i === cur ? ' on' : ''}" data-alt="${i}">${x.thumb ? `<img alt="" data-thumb="${esc(x.thumb)}">` : '<i class="dot brd"></i>'}<span>${esc(x.name || (x.file || '').split('/').pop() || 'clip')}${i < 0 ? ' <small>Claude\'s pick</small>' : ''}</span><em>${esc([x.src, x.why].filter(Boolean).join(' · '))}</em></button>`;
