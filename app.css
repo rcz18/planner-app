@@ -432,7 +432,7 @@ html{--sar:1.7778}
 /* v17.12: a layer you set to Background renders as its own file / track in Premiere */
 .clip.cS.cOwn{background:repeating-linear-gradient(135deg,#2f8d80 0 7px,#2a7a6e 7px 14px);border:1px dashed #b9f3ea}
 
-/* v17.14: B-roll clips (real stock footage) and their alternatives in the right-click menu */
+/* v17.15: B-roll clips (real stock footage) and their alternatives in the right-click menu */
 .clip.cG.cB,.clip.cS.cB{background:linear-gradient(#4f6fd8,#3651b0);border-color:#8ea6ff}
 .clip.cS.cB{background:repeating-linear-gradient(135deg,#3f5cc4 0 7px,#3651b0 7px 14px)}
 .tlCtx .ctxHead{font:600 10.5px Roboto;letter-spacing:.04em;color:var(--dim);padding:6px 9px 2px;text-transform:uppercase}

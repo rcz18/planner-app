@@ -41,7 +41,7 @@ function loadMatte(m, onReady) {
 }
 
 /* host: an element in the app. project: the parsed .planner file. src: object URL of the video. */
-/* v17.14: a B-roll layer = a real stock clip (e.broll). Right-click it on the timeline to swap in one of its alternatives (e.broll._pick = index in alts). */
+/* v17.15: a B-roll layer = a real stock clip (e.broll). Right-click it on the timeline to swap in one of its alternatives (e.broll._pick = index in alts). */
 export function brollNow(e) { const b = e && e.broll; if (!b) return null; const i = b._pick; if (Number.isInteger(i) && i >= 0 && b.alts && b.alts[i]) return { ...b, ...b.alts[i] }; return b; }
 export function createPreview(host, project, src, opts) {
   opts = opts || {};

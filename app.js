@@ -1,11 +1,11 @@
-import { createPreview, frameAR } from './engine.js?v=17.14';
-import { createTimeline, fmtTC } from './timeline.js?v=17.14';
-import { attachTools, wireMic } from './tools.js?v=17.14';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.14';
-import { wireRefs, refsText } from './refs.js?v=17.14';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.14';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.14';
-import { openProgress, sound, kindName } from './progress.js?v=17.14';
+import { createPreview, frameAR } from './engine.js?v=17.15';
+import { createTimeline, fmtTC } from './timeline.js?v=17.15';
+import { attachTools, wireMic } from './tools.js?v=17.15';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.15';
+import { wireRefs, refsText } from './refs.js?v=17.15';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.15';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.15';
+import { openProgress, sound, kindName } from './progress.js?v=17.15';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -41,6 +41,7 @@ setInterval(paintTitle, 800);
 function normalize(data) {
   if (!data) return null;
   if (data.brand !== undefined && (typeof data.brand !== 'object' || Array.isArray(data.brand))) delete data.brand;
+  if (data.brand) ['rules', 'links'].forEach(k => { const v = data.brand[k]; if (v != null && typeof v !== 'string') data.brand[k] = Array.isArray(v) ? v.join('\n') : String(v); });
   if (!Array.isArray(data.sequences)) {           // single-sequence file (planner/1)
     if (!Array.isArray(data.beats)) return null;
     const { format, id, name, client, ...seq } = data;
@@ -227,7 +228,7 @@ function applyLayers(beats, L) { if (!L) return beats;
   /* right-click Background / Foreground: every key in L.bg sits on the other side of Richard from the plan */
   const bgx = new Set(L.bg || []);
   if (bgx.size) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (bgx.has(k)) { e.bg = !e.bg; e._own = !!e.bg; } }));
-  /* v17.14 B-roll swap (right-click a 🎞 clip): L.swap[key] = index in broll.alts (-1 = Claude's pick) */
+  /* v17.15 B-roll swap (right-click a 🎞 clip): L.swap[key] = index in broll.alts (-1 = Claude's pick) */
   const sw = L.swap || {};
   if (Object.keys(sw).length) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (e.broll && sw[k] !== undefined) e.broll = { ...e.broll, _pick: +sw[k] }; }));
   /* Mute (Shift+E): every key in L.mute is switched the other way from the plan (off ↔ on) */
@@ -245,7 +246,7 @@ function setBg(ks, toBg) { if (!S || S.mirror || !ks || !ks.length) return; cons
   ks.filter(k => !k.startsWith('m:')).forEach(k => { const list = L.bg ||= [], i = list.indexOf(k); if (toBg !== planBg(k)) { if (i < 0) list.push(k); } else if (i >= 0) list.splice(i, 1); n++; });
   if (!n) return; cleanLayers(S.review); changedNow(); remount(ks[0]);
   status((n > 1 ? n + ' layers' : 'Layer') + (toBg ? ' set to Background · behind Richard, its own layer in Premiere' : ' set to Foreground · in front of Richard (Graphics)') + ' · Ctrl+Z to undo'); }
-/* v17.14: right-click a 🎞 B-roll clip → pick one of its alternatives (i = index in broll.alts, -1 = back to Claude's pick) */
+/* v17.15: right-click a 🎞 B-roll clip → pick one of its alternatives (i = index in broll.alts, -1 = back to Claude's pick) */
 function setSwap(k, i) { if (!S || S.mirror || !k) return; const [bid, ix] = k.split(':'); const b = (orig[S.id] || []).find(x => x.id === bid), e = b && b.els[+ix];
   if (!e || !e.broll) return; const L = S.review.layers ||= {}; L.swap ||= {};
   if (i < 0) delete L.swap[k]; else L.swap[k] = i; cleanLayers(S.review); changedNow(); remount(k);
@@ -875,7 +876,7 @@ async function addMedia(t) {
   S.review.media.push(m); tl && tl.redraw(); status(`Added ${file.name} at ${t.toFixed(2)} s · drag it, resize it, and write a note for Claude`);
   return m;
 }
-/* v17.14: B-roll files (and their thumbnails) live in the project folder, e.g. "Planner App/broll/P2 gym 01.mp4" */
+/* v17.15: B-roll files (and their thumbnails) live in the project folder, e.g. "Planner App/broll/P2 gym 01.mp4" */
 const brollSrc = f => f ? (/^(data:|blob:|https?:)/.test(f) ? f : mediaSrc({ id: f, file: f })) : '';
 const speakerName = () => (S && S.speaker) || P.speaker || (/impact/i.test((P.name || '') + ' ' + (P.client || '')) ? 'Richard' : 'the speaker');
 async function mediaSrc(m) { const key = m.file || m.id; if (m.data) return m.data; if (mediaCache.has(key)) return mediaCache.get(key); if (mediaCache.has(m.id)) return mediaCache.get(m.id);
