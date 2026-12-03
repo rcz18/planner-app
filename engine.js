@@ -18,13 +18,23 @@ export function frameAR(p) {
 }
 /* a canvas / picture size for that frame: the long side is L */
 export const frameWH = (ar, L = 960) => ar >= 1 ? [L, Math.round(L / ar)] : [Math.round(L * ar), L];
-export function camAt(cam, t) {
+/* v17.16: ease curves. A key's [6] is how the camera gets to it: 'e' smooth, '' linear, 'b:x1,x2' = cubic-bezier(x1,0,x2,1) (Motion-style presets) */
+export function bezEase(x1, x2, f) { if (f <= 0) return 0; if (f >= 1) return 1;
+  const bx = u => 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u, by = u => 3 * (1 - u) * u * u + u * u * u;
+  let lo = 0, hi = 1, u = f; for (let i = 0; i < 30; i++) { u = (lo + hi) / 2; if (bx(u) < f) lo = u; else hi = u; } return by(u); }
+const easeF = (e, f) => { if (e === 'e') return f * f * (3 - 2 * f); if (typeof e === 'string' && e.startsWith('b:')) { const [a, b] = e.slice(2).split(',').map(Number); return bezEase(+a || 0, Number.isFinite(b) ? b : 1, f); } return f; };
+/* bounds = the cut times: every clip has its own keys; the camera never glides across a cut (it takes the next clip's first key right at the cut) */
+export function camAt(cam, t, bounds) {
   if (!cam.length) return [t, 1, 0, 0, 0];
+  if (bounds && bounds.length) { let s0 = 0, s1 = Infinity; for (const b of bounds) { if (b <= t + 1e-6) s0 = b; else { s1 = b; break; } }
+    const seg = cam.filter(c => c[0] >= s0 - 1e-6 && c[0] < s1 - 1e-6);
+    if (seg.length) return t < seg[0][0] ? seg[0] : camAt(seg, t);
+    const before = cam.filter(c => c[0] < s0 - 1e-6); return before.length ? before[before.length - 1] : cam[0]; }
   let k = cam[0];
   for (let i = 0; i < cam.length; i++) { if (cam[i][0] <= t) k = cam[i]; }
   const i = cam.indexOf(k), n = cam[i + 1];
   if (!n || n[5] || n[0] <= k[0]) return k;
-  let f = Math.min(1, Math.max(0, (t - k[0]) / (n[0] - k[0]))); if (n[6] === 'e') f = f * f * (3 - 2 * f);
+  let f = easeF(n[6], Math.min(1, Math.max(0, (t - k[0]) / (n[0] - k[0]))));
   const o = k.map((v, j) => j > 0 && j < 5 ? v + (n[j] - v) * f : v); o[7] = (k[7] || 0) + ((n[7] || 0) - (k[7] || 0)) * f; return o;
 }
 /* a layer can be switched off (Shift+E in the timeline): e.off in the plan, e._off = what the timeline shows now */
@@ -41,7 +51,7 @@ function loadMatte(m, onReady) {
 }
 
 /* host: an element in the app. project: the parsed .planner file. src: object URL of the video. */
-/* v17.15: a B-roll layer = a real stock clip (e.broll). Right-click it on the timeline to swap in one of its alternatives (e.broll._pick = index in alts). */
+/* v17.16: a B-roll layer = a real stock clip (e.broll). Right-click it on the timeline to swap in one of its alternatives (e.broll._pick = index in alts). */
 export function brollNow(e) { const b = e && e.broll; if (!b) return null; const i = b._pick; if (Number.isInteger(i) && i >= 0 && b.alts && b.alts[i]) return { ...b, ...b.alts[i] }; return b; }
 export function createPreview(host, project, src, opts) {
   opts = opts || {};
@@ -95,7 +105,7 @@ export function createPreview(host, project, src, opts) {
     const keys = (project.review && project.review.cams) || []; if (!keys.length) return baseCams;
     const inUser = t => all.some(b => t >= b.t0 && t < b.t1 && keys.some(k => k.t >= b.t0 && k.t < b.t1));
     const out = baseCams.filter(c => !inUser(c[0]));
-    keys.forEach(k => { const b = camAt(baseCams, k.t); out.push([k.t, k.s, k.x, b[3] || 0, b[4] || 0, k.ease === 'cut', k.ease === 'lin' ? '' : 'e', k.y || 0]); });
+    keys.forEach(k => { const b = camAt(baseCams, k.t); out.push([k.t, k.s, k.x, b[3] || 0, b[4] || 0, k.ease === 'cut', k.ease === 'lin' ? '' : (typeof k.ease === 'string' && k.ease.startsWith('b:')) ? k.ease : 'e', k.y || 0]); });
     return out.sort((a, b) => a[0] - b[0]);
   }
   function applyMoves() { const mv = (project.review && project.review.moves) || {};
@@ -103,12 +113,15 @@ export function createPreview(host, project, src, opts) {
       if (!m || d.classList.contains('guide')) { d.style.translate = b.x || b.y ? `${b.x}cqw ${b.y}cqw` : ''; d.style.scale = b.s !== 1 ? String(b.s) : ''; return; }
       d.style.translate = `${(b.x + m.x).toFixed(2)}cqw ${(b.y + m.y).toFixed(2)}cqw`; d.style.scale = String(+(b.s * m.s).toFixed(3)); }); }
   let lt;
+  /* the cut times inside this tab: Claude's cut beats, the Premiere cuts in media.cuts and your own S cuts */
+  function camBounds() { const vs = (project.review && project.review.vcut && project.review.vcut.splits) || [], mc = (project.media && Array.isArray(project.media.cuts)) ? project.media.cuts.slice(1).map(c => c[0]) : [];
+    return [...new Set([...all.filter(b => b.cut).map(b => b.t0), ...mc, ...vs].map(x => Math.round(x * 1000) / 1000))].filter(x => x > 1e-6).sort((a, b) => a - b); }
   function render(t) {
     if (lt !== undefined && t < lt - 0.05) { ovs.forEach(([, d]) => d.classList.remove('on')); void el.offsetWidth; } lt = t;
-    const c = camAt(camsNow(), t);
+    const c = camAt(camsNow(), t, camBounds());
     v.style.transformOrigin = '50% 12%'; v.style.transform = `translate(${c[2]}%, ${c[7] || 0}%) scale(${c[1]})`;
     const gr = grayAt(all, t); v.style.filter = ((c[3] ? `blur(${c[3]}cqw)` : '') + (gr ? ' grayscale(1)' : '')) || 'none';
-    { const fk = all.filter(b => b.cut && t >= b.t0).length; const cutNow = el._fk !== undefined && el._fk !== fk; v.style.transition = cutNow ? 'none' : 'transform .35s cubic-bezier(.3,.9,.3,1)'; if (cutNow) void v.offsetWidth; el._fk = fk; }
+    { const fk = camBounds().filter(x => t >= x - 1e-6).length; const cutNow = el._fk !== undefined && el._fk !== fk; v.style.transition = cutNow ? 'none' : 'transform .35s cubic-bezier(.3,.9,.3,1)'; if (cutNow) void v.offsetWidth; el._fk = fk; }
     scrim.style.opacity = c[4] || 0; all.flatMap(x => x.fx || []).forEach(f => el.classList.toggle('fx-' + f[2], t >= f[0] && t < f[1]));
     if (sbg) { const sc = scs.find(b => t >= b.scene.t0 && t < b.scene.t1); sbg.classList.toggle('on', !!sc); sbg.classList.toggle('noperson', !!sc && sc.scene.person === false); pc.classList.toggle('on', !!sc && sc.scene.person !== false);
       if (sc && sc.scene.person !== false) { try { pctx.globalCompositeOperation = 'source-over'; pctx.clearRect(0, 0, 640, 360); pctx.drawImage(v, 0, 0, 640, 360); const m = sc.scene; if (m.alpha) { const i = Math.max(0, Math.min(m.n - 1, Math.round(t * FPSRC) - m.f0)); pctx.globalCompositeOperation = 'destination-in'; pctx.drawImage(m.alpha, (i % m.cols) * m.w, Math.floor(i / m.cols) * m.h, m.w, m.h, 0, 0, 640, 360); pctx.globalCompositeOperation = 'source-over'; } } catch (err) {} } }
@@ -188,5 +201,5 @@ export function createPreview(host, project, src, opts) {
   v.addEventListener('loadedmetadata', () => { v.currentTime = toSrc(Math.min(2, DUR / 2)); });
   applyMoves(); render(0);
   function refresh() { ovs.forEach(([, d]) => d.classList.remove('on')); void el.offsetWidth; lt = undefined; render(time()); }
-  return { video: v, render, refresh, playFrom, seek, time, toSrc, cuts, byK, frame: el, applyMoves, camsNow, base, dispose, ready3d: () => Promise.all(threes.map(r => r.ready)), has3d: () => threes.length > 0, brolls: () => brolls.map(r => ({ k: r.e._k, file: r.b.file })), zOrder: { bg: bgEls.map(e => e._k), fg: fgEls.map(e => e._k) } };
+  return { video: v, render, refresh, playFrom, seek, time, toSrc, cuts, byK, frame: el, applyMoves, camsNow, camBounds, base, dispose, ready3d: () => Promise.all(threes.map(r => r.ready)), has3d: () => threes.length > 0, brolls: () => brolls.map(r => ({ k: r.e._k, file: r.b.file })), zOrder: { bg: bgEls.map(e => e._k), fg: fgEls.map(e => e._k) } };
 }

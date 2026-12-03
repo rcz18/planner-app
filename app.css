@@ -432,7 +432,7 @@ html{--sar:1.7778}
 /* v17.12: a layer you set to Background renders as its own file / track in Premiere */
 .clip.cS.cOwn{background:repeating-linear-gradient(135deg,#2f8d80 0 7px,#2a7a6e 7px 14px);border:1px dashed #b9f3ea}
 
-/* v17.15: B-roll clips (real stock footage) and their alternatives in the right-click menu */
+/* v17.16: B-roll clips (real stock footage) and their alternatives in the right-click menu */
 .clip.cG.cB,.clip.cS.cB{background:linear-gradient(#4f6fd8,#3651b0);border-color:#8ea6ff}
 .clip.cS.cB{background:repeating-linear-gradient(135deg,#3f5cc4 0 7px,#3651b0 7px 14px)}
 .tlCtx .ctxHead{font:600 10.5px Roboto;letter-spacing:.04em;color:var(--dim);padding:6px 9px 2px;text-transform:uppercase}
@@ -442,3 +442,11 @@ html{--sar:1.7778}
 .tlCtx button.alt span{font:600 12.5px Roboto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tlCtx button.alt em{white-space:normal}
 .tlCtx .dot.brd{width:64px;height:36px;border-radius:4px;background:linear-gradient(#4f6fd8,#3651b0)}
+/* v17.16: camera line breaks at every cut; Motion-style ease presets */
+.trC .camCut{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed rgba(255,255,255,.28);pointer-events:none;z-index:1}
+.kfEase{display:inline-flex;gap:3px;padding:2px;background:#15151a;border:1px solid #3a3a43;border-radius:7px}
+.kfE{width:26px;height:24px;padding:2px;border:1px solid #2c2c33;border-radius:5px;background:#202026;cursor:pointer;display:grid;place-items:center}
+.kfE svg{width:20px;height:20px;fill:none;stroke:#4aa3ff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.kfE:hover{background:#2a2a32}.kfE.on{border-color:#4aa3ff;background:#1b2a3a}
+.kfIO input[type=range]{width:70px;accent-color:#4aa3ff;padding:0}
+.kfIO em{font:11px "Roboto Mono",monospace;color:#cfcfd8;font-style:normal;width:22px}
