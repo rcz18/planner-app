@@ -1,11 +1,11 @@
-import { createPreview, frameAR } from './engine.js?v=17.12';
-import { createTimeline, fmtTC } from './timeline.js?v=17.12';
-import { attachTools, wireMic } from './tools.js?v=17.12';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.12';
-import { wireRefs, refsText } from './refs.js?v=17.12';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.12';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.12';
-import { openProgress, sound, kindName } from './progress.js?v=17.12';
+import { createPreview, frameAR } from './engine.js?v=17.14';
+import { createTimeline, fmtTC } from './timeline.js?v=17.14';
+import { attachTools, wireMic } from './tools.js?v=17.14';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.14';
+import { wireRefs, refsText } from './refs.js?v=17.14';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.14';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.14';
+import { openProgress, sound, kindName } from './progress.js?v=17.14';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -207,12 +207,12 @@ function mount(file) {
   paintTry();
   if (pv && pv.dispose) pv.dispose();
   { const ar = frameAR(proj), mon = $('#monitor'); mon.style.setProperty('--ar', String(ar)); document.documentElement.style.setProperty('--sar', String(ar)); mon.classList.toggle('tall', ar < 1); }
-  pv = createPreview($('#monitor'), proj, mediaURL);
+  pv = createPreview($('#monitor'), proj, mediaURL, { resolve: brollSrc });
   const ro = !!S.mirror;
   tl = createTimeline($('#timeline'), S, pv, { onChange: changedNow, onUndo: undo, status,
     onMedia: (k, m) => { if (!tools) return; if (k === 'move') tools.sync(); else if (k === 'select' && !ro) { tools.use('move'); tools.pick('m:' + m.id); } },
     onSelect: (keys, main) => { if (!tools || ro) return; if (keys.length) tools.use('move'); tools.selectKeys(keys, main); },
-    onLayers: ro ? null : setLayerOrder, onBg: ro ? null : setBg, onDelete: ro ? null : deleteLayer, onAddLayer: ro ? null : addLayer, onMute: ro ? null : muteLayers, ro });
+    onLayers: ro ? null : setLayerOrder, onBg: ro ? null : setBg, onDelete: ro ? null : deleteLayer, onAddLayer: ro ? null : addLayer, onMute: ro ? null : muteLayers, onSwap: ro ? null : setSwap, resolve: brollSrc, speaker: speakerName(), ro });
   tools = attachTools({ P: S, pv, tl, host: $('#monitor'), bar: $('#tools'), hint: $('#toolHint'), onChange: changedNow, onAddMedia: addMedia, mediaSrc, onDelete: ro ? null : deleteLayer });
   $('#tools').hidden = !!S.mirror; if (S.mirror) $('#toolHint').textContent = 'View only: this tab shows P1–P8 back to back, with every change you make in those tabs.';
   pv.video.addEventListener('timeupdate', markBeat); pv.video.addEventListener('seeked', markBeat);
@@ -227,10 +227,13 @@ function applyLayers(beats, L) { if (!L) return beats;
   /* right-click Background / Foreground: every key in L.bg sits on the other side of Richard from the plan */
   const bgx = new Set(L.bg || []);
   if (bgx.size) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (bgx.has(k)) { e.bg = !e.bg; e._own = !!e.bg; } }));
+  /* v17.14 B-roll swap (right-click a 🎞 clip): L.swap[key] = index in broll.alts (-1 = Claude's pick) */
+  const sw = L.swap || {};
+  if (Object.keys(sw).length) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (e.broll && sw[k] !== undefined) e.broll = { ...e.broll, _pick: +sw[k] }; }));
   /* Mute (Shift+E): every key in L.mute is switched the other way from the plan (off ↔ on) */
   if (mute.size) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (mute.has(k)) e._off = !e.off; }));
   return beats; }
-const cleanLayers = R => { const L = R.layers; if (!L) return; ['deleted', 'added', 'order', 'mute', 'bg'].forEach(x => { if (L[x] && !L[x].length) delete L[x]; }); if (!Object.keys(L).length) delete R.layers; };
+const cleanLayers = R => { const L = R.layers; if (!L) return; ['deleted', 'added', 'order', 'mute', 'bg'].forEach(x => { if (L[x] && !L[x].length) delete L[x]; }); if (L.swap && !Object.keys(L.swap).length) delete L.swap; if (!Object.keys(L).length) delete R.layers; };
 /* rebuild the preview + timeline, keeping the time, the tool and the selection */
 function remount(k) { if (!S || !pv) return; const t = pv.time(), m = tools && tools.mode ? tools.mode() : '';
   mount(KEEP); const go = () => pv.seek(t);
@@ -242,6 +245,11 @@ function setBg(ks, toBg) { if (!S || S.mirror || !ks || !ks.length) return; cons
   ks.filter(k => !k.startsWith('m:')).forEach(k => { const list = L.bg ||= [], i = list.indexOf(k); if (toBg !== planBg(k)) { if (i < 0) list.push(k); } else if (i >= 0) list.splice(i, 1); n++; });
   if (!n) return; cleanLayers(S.review); changedNow(); remount(ks[0]);
   status((n > 1 ? n + ' layers' : 'Layer') + (toBg ? ' set to Background · behind Richard, its own layer in Premiere' : ' set to Foreground · in front of Richard (Graphics)') + ' · Ctrl+Z to undo'); }
+/* v17.14: right-click a 🎞 B-roll clip → pick one of its alternatives (i = index in broll.alts, -1 = back to Claude's pick) */
+function setSwap(k, i) { if (!S || S.mirror || !k) return; const [bid, ix] = k.split(':'); const b = (orig[S.id] || []).find(x => x.id === bid), e = b && b.els[+ix];
+  if (!e || !e.broll) return; const L = S.review.layers ||= {}; L.swap ||= {};
+  if (i < 0) delete L.swap[k]; else L.swap[k] = i; cleanLayers(S.review); changedNow(); remount(k);
+  const x = i < 0 ? e.broll : e.broll.alts[i]; status(`B-roll: ${(x && (x.name || (x.file || '').split('/').pop())) || 'clip'}${i < 0 ? " (Claude's pick)" : ''} · Ctrl+Z to undo`); }
 function setLayerOrder(order, k) { if (!S || S.mirror) return; (S.review.layers ||= {}).order = order; changedNow(); remount(k); status('Layer moved · Ctrl+Z to undo'); }
 function deleteLayer(ks) { if (!S || S.mirror || !ks) return; const R = S.review; ks = [].concat(ks); let n = 0;
   ks.forEach(k => {
@@ -262,7 +270,7 @@ function muteLayers(ks) { if (!S || S.mirror || !ks || !ks.length) return; const
     const e = elOf(k), wasOff = e ? (e._off !== undefined ? !!e._off : !!e.off) : false; if (nowOff === null) nowOff = !wasOff;
     const L = R.layers ||= {}; L.mute ||= []; const i = L.mute.indexOf(k); if (i >= 0) L.mute.splice(i, 1); else L.mute.push(k); });
   cleanLayers(R); changedNow(); remount(ks[0]); status((ks.length > 1 ? ks.length + ' layers ' : 'Layer ') + (nowOff ? 'muted (off)' : 'on again') + ' · Shift+E to switch back'); }
-const plainLabel = e => { if (e.three) return '3D ' + (e.three.scene || 'scene') + ((e.three.opts || {}).half ? ' ' + e.three.opts.half : ''); const t = document.createElement('div'); t.innerHTML = e.html || ''; t.querySelectorAll('[aria-hidden="true"],style,script,svg').forEach(x => x.remove()); const s2 = (t.textContent || '').replace(/\s+/g, ' ').trim(); return s2 ? s2.slice(0, 40) : 'graphic ' + ((e.cls || '').split(' ')[0] || ''); };
+const plainLabel = e => { if (e.broll) return 'B-roll ' + (e.broll.name || (e.broll.file || '').split('/').pop()); if (e.three) return '3D ' + (e.three.scene || 'scene') + ((e.three.opts || {}).half ? ' ' + e.three.opts.half : ''); const t = document.createElement('div'); t.innerHTML = e.html || ''; t.querySelectorAll('[aria-hidden="true"],style,script,svg').forEach(x => x.remove()); const s2 = (t.textContent || '').replace(/\s+/g, ' ').trim(); return s2 ? s2.slice(0, 40) : 'graphic ' + ((e.cls || '').split(' ')[0] || ''); };
 function layersText(s) { const L = s.review.layers; if (!L) return []; const out = [], base = orig[s.id] || [], del = L.deleted || [];
   const elAt = k => { const [bid, i] = k.split(':'); const b = base.find(x => x.id === bid); return b && b.els[+i]; };
   const added = k => (L.added || []).find(x => 'u:' + x.id === k);
@@ -278,6 +286,8 @@ function layersText(s) { const L = s.review.layers; if (!L) return []; const out
     const toB = L.bg.filter(k => !pb(k)), toF = L.bg.filter(pb);
     if (toB.length) out.push('Set to Background (behind Richard: set bg: true on the element, render it in the Roto plate / scene layer): ' + toB.map(name).join('; '));
     if (toF.length) out.push('Set to Foreground (in front of Richard: remove bg from the element, render it in the Graphics layer): ' + toF.map(name).join('; ')); }
+  Object.entries(L.swap || {}).forEach(([k, i]) => { const e = elAt(k); if (!e || !e.broll) return; const B = e.broll, x = i < 0 ? B : (B.alts || [])[i]; if (!x) return;
+    out.push(`B-roll swap ${k}: use “${x.name || x.file}” (${x.file}${x.src ? ', ' + x.src : ''}${x.url ? ', ' + x.url : ''}) instead of “${B.name || B.file}”. Make it the main broll (file/name/src/url/at) and keep “${B.name || B.file}” in alts.`); });
   if ((L.order || []).length) out.push('Layer order I set (back → front, keep exactly; later = in front): ' + L.order.filter(k => !del.includes(k) && (!k.startsWith('u:') || added(k))).map(name).join(' · '));
   return out; }
 
@@ -762,7 +772,7 @@ function settle(s) { if (!s || !s.review) return; s.review.sent = keptSig(s); un
   if (P && P.aspect && !s._aspect) Object.defineProperty(s, '_aspect', { value: P.aspect, configurable: true, writable: true, enumerable: false }); }
 /* a tab's request went to Claude: what it holds now counts as sent */
 function markSent(list) { [].concat(list).forEach(s => { if (s && s.review) s.review.sent = keptSig(s); }); }
-const layerCount = r => r.layers ? (r.layers.deleted || []).length + (r.layers.added || []).length + (r.layers.mute || []).length + ((r.layers.order || []).length ? 1 : 0) : 0;
+const layerCount = r => r.layers ? (r.layers.deleted || []).length + (r.layers.added || []).length + (r.layers.mute || []).length + Object.keys(r.layers.swap || {}).length + ((r.layers.order || []).length ? 1 : 0) : 0;
 const markCount = r => (r.marks || []).filter(m => (m.note || '').trim()).length + vcutCount(r);
 /* ✂ your cuts on V1 (S in the timeline): review.vcut = { splits, off } */
 const vcutCount = r => (r.vcut ? (r.vcut.splits || []).length + (r.vcut.off || []).length : 0) + (r.refs ? Object.values(r.refs).reduce((n, v) => n + (v || []).length, 0) : 0);
@@ -836,7 +846,8 @@ function deriveMirror(F) {
     (src.review.media || []).forEach(x => R.media.push({ ...x, id: pre + x.id, t0: +(x.t0 + off).toFixed(3), t1: +(x.t1 + off).toFixed(3) }));
     Object.entries(src.review.picks || {}).forEach(([k, v]) => { if (v) R.picks[pre + k] = v; });
     (src.review.marks || []).forEach(x => R.marks.push({ ...x, id: pre + x.id, t: +(x.t + off).toFixed(3) }));
-    const SL = src.review.layers || {}; ['deleted', 'mute'].forEach(f => (SL[f] || []).forEach(k => { if (!k.startsWith('u:')) (R.layers[f] ||= []).push(pre + k); })); });
+    const SL = src.review.layers || {}; ['deleted', 'mute'].forEach(f => (SL[f] || []).forEach(k => { if (!k.startsWith('u:')) (R.layers[f] ||= []).push(pre + k); }));
+    Object.entries(SL.swap || {}).forEach(([k, i]) => { (R.layers.swap ||= {})[pre + k] = i; }); });
   R.cams.sort((a, b) => a.t - b.t);
 }
 
@@ -864,6 +875,9 @@ async function addMedia(t) {
   S.review.media.push(m); tl && tl.redraw(); status(`Added ${file.name} at ${t.toFixed(2)} s · drag it, resize it, and write a note for Claude`);
   return m;
 }
+/* v17.14: B-roll files (and their thumbnails) live in the project folder, e.g. "Planner App/broll/P2 gym 01.mp4" */
+const brollSrc = f => f ? (/^(data:|blob:|https?:)/.test(f) ? f : mediaSrc({ id: f, file: f })) : '';
+const speakerName = () => (S && S.speaker) || P.speaker || (/impact/i.test((P.name || '') + ' ' + (P.client || '')) ? 'Richard' : 'the speaker');
 async function mediaSrc(m) { const key = m.file || m.id; if (m.data) return m.data; if (mediaCache.has(key)) return mediaCache.get(key); if (mediaCache.has(m.id)) return mediaCache.get(m.id);
   const baseId = String(m.id).replace(/^p\d+/, ''); if (mediaCache.has(baseId)) return mediaCache.get(baseId);
   if (!m.file) return ''; const dir = await kvGet('folder:' + P.id); if (!dir) return '';

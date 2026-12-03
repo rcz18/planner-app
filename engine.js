@@ -41,7 +41,10 @@ function loadMatte(m, onReady) {
 }
 
 /* host: an element in the app. project: the parsed .planner file. src: object URL of the video. */
-export function createPreview(host, project, src) {
+/* v17.14: a B-roll layer = a real stock clip (e.broll). Right-click it on the timeline to swap in one of its alternatives (e.broll._pick = index in alts). */
+export function brollNow(e) { const b = e && e.broll; if (!b) return null; const i = b._pick; if (Number.isInteger(i) && i >= 0 && b.alts && b.alts[i]) return { ...b, ...b.alts[i] }; return b; }
+export function createPreview(host, project, src, opts) {
+  opts = opts || {};
   host.innerHTML = '';
   const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
   root.innerHTML = '';
@@ -71,10 +74,14 @@ export function createPreview(host, project, src) {
   v.src = src || ''; v.preload = 'auto'; v.playsInline = true;
   el.appendChild(v);
   const scrim = document.createElement('div'); scrim.className = 'scrim'; el.appendChild(scrim);
-  const ovs = [], byK = {}, threes = [];
+  const ovs = [], byK = {}, threes = [], brolls = [];
   const scs = all.filter(b => b.scene); let sbg = null, pc = null, pctx = null;
   const base = {};
   const mk = e => { const d = document.createElement('div'); d.className = 'ov ' + (e.cls || ''); d.style.cssText = e.pos || ''; d.innerHTML = e.html || ''; d.dataset.k = e._k; el.appendChild(d); ovs.push([e, d]); byK[e._k] = d;
+    if (e.broll) { const b = brollNow(e), vb = document.createElement('video'); vb.className = 'brollV'; vb.muted = true; vb.playsInline = true; vb.preload = 'auto';
+      vb.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:' + (b.fit || 'cover') + ';display:block;pointer-events:none' + (b.css ? ';' + b.css : '');
+      d.prepend(vb); const r = { e, d, vb, b }; brolls.push(r);
+      if (b.file && opts.resolve) Promise.resolve(opts.resolve(b.file)).then(u => { if (u && !dead) { vb.src = u; vb.addEventListener('loadeddata', () => syncBroll(lt === undefined ? 0 : lt), { once: true }); } }).catch(() => {}); }
     if (e.three) { const cv = document.createElement('canvas'); cv.className = 'c3d'; cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none'; d.appendChild(cv); const r = { e, d, cv, inst: null }; threes.push(r); r.ready = start3(r); }
     const tr = /translate:\s*(-?[\d.]+)cqw\s+(-?[\d.]+)cqw/.exec(e.pos || ''), sc = /(?:^|;)\s*scale:\s*([\d.]+)/.exec(e.pos || '');
     base[e._k] = { x: tr ? +tr[1] : 0, y: tr ? +tr[2] : 0, s: sc ? +sc[1] : 1 }; };
@@ -108,9 +115,17 @@ export function createPreview(host, project, src) {
     ovs.forEach(([e, d]) => { d.classList.toggle('on', !offOf(e) && t >= e.in && t < e.out); if (e.fly !== undefined) d.classList.toggle('flying', t >= e.fly);
       d.querySelectorAll('[data-glow]').forEach(g => g.classList.toggle('glow', t >= +g.dataset.glow)); d.querySelectorAll('[data-show]').forEach(g => g.classList.toggle('show', t >= +g.dataset.show)); });
     syncAnims(t);
+    syncBroll(t);
     threes.forEach(r => { const on = !offOf(r.e) && t >= r.e.in && t < r.e.out; r.cv.style.visibility = on ? '' : 'hidden';   // a 3D layer never stays on screen outside its time, even if the plan's CSS forgets to hide it
       if (r.inst && on) { try { r.inst.render(t - r.e.in, t); } catch (err) {} } });
   }
+  /* B-roll clips follow the plan time: play with the main video, freeze on the playhead when paused */
+  function syncBroll(t) { brolls.forEach(r => { const vb = r.vb, e = r.e, on = !offOf(e) && t >= e.in && t < e.out;
+    if (!on) { if (!vb.paused) vb.pause(); return; } if (vb.readyState < 1) return;
+    const rate = +r.b.speed || 1, D = vb.duration || 1e9; let want = (+r.b.at || 0) + (t - e.in) * rate; if (want > D - 0.04) want = r.b.loop ? want % D : D - 0.04;
+    vb.playbackRate = rate;
+    if (!v.paused) { if (vb.paused) { vb.currentTime = want; vb.play().catch(() => {}); } else if (Math.abs(vb.currentTime - want) > 0.25) vb.currentTime = want; }
+    else { if (!vb.paused) vb.pause(); if (Math.abs(vb.currentTime - want) > 0.03) vb.currentTime = want; } }); }
   async function start3(r) {
     try { const L = await lib3(), T = r.e.three;
       const mod = T.code ? await import(URL.createObjectURL(new Blob([T.code], { type: 'text/javascript' }))) : await import(new URL('./scenes3d/' + T.scene + '.js', import.meta.url).href);
@@ -125,7 +140,7 @@ export function createPreview(host, project, src) {
   let dead = false;
   const ro3 = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { threes.forEach(size3); if (lt !== undefined) threes.forEach(r => { if (r.inst && lt >= r.e.in && lt < r.e.out) r.inst.render(lt - r.e.in, lt); }); }) : null;
   if (ro3) ro3.observe(el);
-  function dispose() { dead = true; if (ro3) ro3.disconnect(); threes.forEach(r => { try { r.inst && r.inst.dispose && r.inst.dispose(); r.renderer && (r.renderer.dispose(), r.renderer.forceContextLoss()); } catch (err) {} }); }
+  function dispose() { dead = true; brolls.forEach(r => { try { r.vb.pause(); r.vb.removeAttribute('src'); r.vb.load(); } catch (err) {} }); if (ro3) ro3.disconnect(); threes.forEach(r => { try { r.inst && r.inst.dispose && r.inst.dispose(); r.renderer && (r.renderer.dispose(), r.renderer.forceContextLoss()); } catch (err) {} }); }
   /* paused = every animation freezes at the playhead (and scrubbing shows the right pose); play = they carry on from there */
   let wasPaused = null;
   function syncAnims(t) {
@@ -168,9 +183,10 @@ export function createPreview(host, project, src) {
   function playFrom(s, until) { stopAt = until || DUR; s = s >= DUR - 0.05 ? 0 : s; for (let i = 0; i < 20; i++) { const sk = inOff(s); if (!sk) break; s = sk[1]; } seek(Math.min(s, DUR)); v.play().catch(() => {}); }
   v.addEventListener('play', () => { cancelAnimationFrame(raf); loop(); });
   v.addEventListener('pause', () => render(time()));
+  v.addEventListener('play', () => syncBroll(time()));
   v.addEventListener('seeked', () => { jumping = false; if (v.paused) render(time()); });
   v.addEventListener('loadedmetadata', () => { v.currentTime = toSrc(Math.min(2, DUR / 2)); });
   applyMoves(); render(0);
   function refresh() { ovs.forEach(([, d]) => d.classList.remove('on')); void el.offsetWidth; lt = undefined; render(time()); }
-  return { video: v, render, refresh, playFrom, seek, time, toSrc, cuts, byK, frame: el, applyMoves, camsNow, base, dispose, ready3d: () => Promise.all(threes.map(r => r.ready)), has3d: () => threes.length > 0, zOrder: { bg: bgEls.map(e => e._k), fg: fgEls.map(e => e._k) } };
+  return { video: v, render, refresh, playFrom, seek, time, toSrc, cuts, byK, frame: el, applyMoves, camsNow, base, dispose, ready3d: () => Promise.all(threes.map(r => r.ready)), has3d: () => threes.length > 0, brolls: () => brolls.map(r => ({ k: r.e._k, file: r.b.file })), zOrder: { bg: bgEls.map(e => e._k), fg: fgEls.map(e => e._k) } };
 }
