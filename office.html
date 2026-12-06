@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="tl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Editing Office</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a cozy pixel office sim, calm and readable, like the agent-office games she sent.
+   IDEA: her editing team as pixel workers in a small office building with rooms, a corridor, a lounge and a street.
+   PICTURE: a top-down pixel map (drawn low-res, scaled up crisp) with name tags and speech bubbles, framed by game panels.
+   COLOUR and TYPE: charcoal UI #1b1e25 with green, orange and blue status accents, sunny grass outside; Pixelify Sans for titles, Inter for UI text.
+   LAYOUT: stat bar on top, office list left, map centre with the activity feed over its foot, agent card right; stacks on small screens. */
+:root{color-scheme:dark;--bg:#14161b;--pan:#1e2129;--pan2:#262a34;--line:#323745;--ink:#eef0f5;--mut:#9aa1b2;--ok:#43d17a;--or:#f08a2c;--bl:#3e8ef7;--gold:#ffcf4a;--pix:"Pixelify Sans",Inter,sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{display:flex;align-items:stretch;gap:10px;flex-wrap:wrap;padding:10px 14px;background:#111318;border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:10px;margin-right:6px}
+.logo b{font:700 26px/1 var(--pix);letter-spacing:.5px}
+.logo span{display:inline-block;font:600 11px Inter;color:#c9b8ff;background:#3a2d6b;border-radius:999px;padding:2px 8px;margin-top:4px}
+.stats{display:flex;overflow-x:auto;max-width:100%;background:var(--pan);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.stat{padding:5px 14px;border-right:1px solid var(--line);min-width:72px}
+.stat:last-child{border-right:0}
+.stat b{display:block;font:700 20px/1.1 var(--pix)}
+.stat small{color:var(--mut);font-size:11.5px;white-space:nowrap}
+.stat.g b{color:var(--ok)}.stat.need{transition:background .3s}.stat.need.on{background:#3d2f0e;outline:2px solid var(--gold);outline-offset:-2px}.stat.need.on b{color:var(--gold)}
+.acct{display:flex;gap:10px;align-items:center;background:var(--pan);border:1px solid var(--line);border-radius:8px;padding:6px 12px}
+.acct i{width:30px;height:30px;border-radius:6px;display:grid;place-items:center;font:700 16px var(--pix);font-style:normal;color:#fff}
+.acct small{display:block;color:var(--mut);font-size:11.5px}
+.mtr{display:flex;gap:2px;margin-top:3px}.mtr u{width:5px;height:8px;background:#2f3442}.mtr u.f{background:var(--ok)}
+.ctl{margin-left:auto;display:flex;gap:6px;align-items:center}
+.ib{background:var(--pan);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:40px;font-weight:600}
+.ib[aria-pressed=false]{color:var(--mut)}
+</style>
+<div class="top">
+<div class="logo"><b>Editing Office</b><span>Live · Planner</span></div>
+<div class="stats">
+<div class="stat"><b>7</b><small>kwarto</small></div>
+<div class="stat"><b>13</b><small>empleyado</small></div>
+<div class="stat g"><b id="sWork">1</b><small>gumagawa</small></div>
+<div class="stat"><b id="sDone">0</b><small>tapos</small></div>
+<div class="stat need" id="sNeedBox"><b id="sNeed">0</b><small>kailangan ka</small></div>
+</div>
+<div class="acct"><i id="lvI" style="background:#6b7286">P</i><div><b id="lvN" style="font-weight:600">Hindi bukas</b><small id="lvS">Buksan ang Planner</small></div></div>
+
+<div class="ctl"><button class="ib" id="libBtn">📚 Library</button><button class="ib" id="zIn" aria-label="Zoom in">＋</button><button class="ib" id="zMin" aria-label="Zoom out">－</button><button class="ib" id="zOut" hidden>⤢ Buong office</button><button class="ib" id="auto" aria-pressed="true">❚❚ Pause</button></div>
+</div>
+
+<style>
+.app{display:grid;grid-template-columns:250px minmax(0,1fr) 290px;gap:12px;padding:12px;align-items:start}
+@media(max-width:1180px){.app{grid-template-columns:260px minmax(0,1fr)}.side.r{grid-column:1/-1}}
+@media(max-width:820px){.app{grid-template-columns:minmax(0,1fr)}.mapw{order:-1}}
+.side{background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:12px}
+.side h2{font:600 17px var(--pix);margin:0 0 10px}
+.srch{display:flex;align-items:center;gap:8px;background:var(--pan2);border:1px solid var(--line);border-radius:7px;padding:8px 10px;color:var(--mut);font-size:13px}
+.srch kbd{margin-left:auto;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:11px}
+.cl{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.cl button{display:flex;align-items:center;gap:6px;background:var(--pan2);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12.5px;min-height:32px}
+.cl button[aria-pressed=true]{border-color:#6b7286;color:#fff}
+.cl i{width:16px;height:16px;border-radius:3px;font:700 11px/16px var(--pix);font-style:normal;text-align:center;color:#fff}
+.proj{border:1px solid var(--line);border-left:3px solid var(--pc);border-radius:8px;padding:10px;margin-top:10px;background:#1a1d24}
+.proj .ph{display:flex;align-items:center;gap:8px}.proj .ph b{font-weight:600}.proj .ph em{font-style:normal;font-size:11px;background:var(--pan2);border-radius:4px;padding:0 6px;color:var(--mut)}
+.proj small{color:var(--mut);font-size:12px}
+.pbar{height:4px;background:#2c303c;border-radius:2px;margin:8px 0 4px;overflow:hidden}.pbar i{display:block;height:100%;background:var(--pc);transition:width .4s}
+.ag{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 6px;border-radius:7px;cursor:pointer}
+.ag:hover,.ag.sel{background:#2a2f3b}
+.ag img,.big img{width:34px;height:34px;image-rendering:pixelated;background:#2b3040;border-radius:6px}
+.ag b{font-weight:600;font-size:13px}.ag .rt{font-size:10.5px;color:#bfc6d8;background:#323849;border-radius:4px;padding:0 5px;margin-left:4px}
+.ag p{margin:0;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:10px;height:10px;border-radius:2px;background:#4b5163}.dot.w{background:var(--ok)}.dot.d{background:#5aa9ff}.dot.n{background:var(--gold)}
+</style>
+<div class="app">
+<aside class="side">
+<h2>Opisina</h2>
+<div class="srch">⌕ Hanapin ang empleyado o project <kbd>/</kbd></div>
+<div class="cl" id="cl"></div>
+<div id="projs"></div>
+</aside>
+
+<style>
+.mapw{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#5f9c43}
+.mapw canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
+.zbox{position:relative;overflow:hidden}#zw{transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.zc{position:absolute;right:10px;top:10px;display:flex;gap:6px;z-index:4}.zc button{background:#1b1e25e6;border:1px solid var(--line);border-radius:7px;min-width:36px;min-height:34px;padding:0 10px;font-weight:600}
+.parts{display:grid;gap:4px;margin-top:8px}.pt2{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;font-size:12.5px;background:#232733;border-radius:6px;padding:5px 8px}.pt2 span{color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pt2 em{font-style:normal;font-size:11.5px;color:var(--mut)}.pt2 em.r{color:var(--ok)}.pt2 em.q{color:var(--gold)}.pt2 em.a{color:#5aa9ff}
+.ov{position:absolute;inset:0;pointer-events:none}
+.rn{position:absolute;transform:translate(-50%,-50%);background:#2b2f3ae6;color:#fff;font:600 clamp(9px,.95vw,12.5px)/1 Inter;padding:3px 7px;border-radius:4px;white-space:nowrap}
+.rn.p{background:#1d4fa8e6}.rn.lk{pointer-events:auto;cursor:pointer;background:#5b3fc4e6}
+.libp{position:absolute;inset:6% 8% auto 8%;background:#1b1e25f7;border:2px solid #8b7cf6;border-radius:12px;padding:14px 16px;display:none;max-height:86%;overflow:auto;z-index:5}
+.libp.on{display:block}.libp h3{font:600 18px var(--pix);margin:0 0 4px;display:flex;justify-content:space-between}.libp h3 button{background:none;border:0;font-size:20px;color:var(--mut)}
+.ltabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 10px}.ltabs button{background:var(--pan2);border:1px solid var(--line);border-radius:6px;padding:5px 10px;min-height:34px;font-size:13px}.ltabs button[aria-pressed=true]{border-color:#8b7cf6;color:#fff;background:#2b2342}
+.lsec{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}.lsec div{background:var(--pan2);border-radius:8px;padding:8px 10px;font-size:12.5px}.lsec b{display:block;font:600 13px var(--pix);color:#d8ccff;margin-bottom:3px}.lsec ul{margin:0;padding-left:16px}
+.lfix{margin-top:10px;font-size:12px;color:var(--mut)}.lfix b{color:var(--gold)}
+.nt{position:absolute;transform:translate(-50%,0);display:flex;align-items:center;gap:3px;background:#20242ee6;color:#fff;font:600 clamp(8px,.85vw,11px)/1 Inter;padding:2px 6px 2px 3px;border-radius:999px;white-space:nowrap;pointer-events:auto;cursor:pointer}
+.nt.s{padding:2px}.nt i{width:11px;height:11px;border-radius:50%;font:700 8px/11px Inter;font-style:normal;text-align:center;color:#fff}
+.nt.sel{outline:2px solid var(--gold)}
+.bb{position:absolute;transform:translate(-50%,-100%);background:#fff;color:#20242e;font:600 clamp(8.5px,.9vw,12px)/1.15 Inter;padding:4px 8px;border-radius:6px;border:1px solid #cfd3dc;white-space:nowrap;box-shadow:0 2px 0 #0003}
+.bb.y{background:#ffe08a;border-color:#d1a32b}
+.feed{position:absolute;left:3%;right:3%;bottom:10px;background:#1b1e25f2;border:1px solid var(--line);border-radius:10px;padding:8px 12px;max-height:29%;overflow:hidden;transition:max-height .3s}
+.feed.min{max-height:40px}
+.feed h3{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;font:600 14px var(--pix)}
+.feed h3 button{background:#2a3040;border:1px solid var(--line);border-radius:5px;width:28px;height:24px;line-height:1}
+.fl{list-style:none;margin:0;padding:0;display:grid;gap:3px}
+.fl li{display:grid;grid-template-columns:64px 22px 100px 120px minmax(0,1fr);gap:8px;align-items:center;font-size:12.5px}
+.fl time{color:var(--mut);font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,monospace;font-size:11.5px}
+.fl img{width:20px;height:20px;image-rendering:pixelated;border-radius:4px}
+.fl .pt{display:flex;gap:5px;align-items:center;color:var(--mut);white-space:nowrap;overflow:hidden}
+.fl .pt i{width:14px;height:14px;border-radius:3px;font:700 9px/14px Inter;font-style:normal;text-align:center;color:#fff;flex:none}
+.fl span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:700px){.fl li{grid-template-columns:52px 20px minmax(0,1fr)}.fl .pt,.fl b{display:none}.feed{position:static;max-height:none;border-radius:0}}
+.toast{position:absolute;left:12px;top:12px;display:none;gap:10px;align-items:center;background:#2a2410;border:2px solid var(--gold);border-radius:10px;padding:10px 12px;max-width:min(380px,calc(100% - 24px));font-size:13px}
+.toast.on{display:flex}.toast img{width:30px;height:30px;image-rendering:pixelated}
+.toast button{background:none;border:1px solid var(--gold);color:var(--gold);border-radius:6px;padding:6px 10px;font-weight:600;white-space:nowrap}
+</style>
+<main class="mapw" id="mapw">
+<div class="zbox"><div id="zw" style="position:relative;transform-origin:0 0"><canvas id="map" aria-label="Pixel na office ng editing team"></canvas>
+<div class="ov" id="ov"></div>
+<div class="ov" id="rooms"></div></div></div>
+<div class="libp" id="libp"></div>
+<div class="toast" id="toast"><img id="tImg" alt=""><span id="tTxt"></span><button id="tBtn">Sagutin</button></div>
+<section class="feed" id="feed"><h3>Aktibidad <button id="fBtn" aria-label="Itago ang aktibidad">⌄</button></h3><ul class="fl" id="fl"></ul></section>
+</main>
+
+<style>
+.side.r h2{display:flex;justify-content:space-between}
+.big{display:flex;gap:12px;align-items:center}
+.big img{width:64px;height:64px}
+.big b{font:600 20px var(--pix);display:block}
+.big small{color:var(--mut);font-size:12.5px}
+.chip{display:inline-block;font:700 11px Inter;color:#fff;border-radius:4px;padding:0 6px;margin-right:4px}
+.desc{background:var(--pan2);border-radius:7px;padding:8px 10px;margin:12px 0;font-size:13px}
+.row{display:flex;align-items:center;gap:8px;margin:8px 0}
+.row .dot{width:12px;height:12px}
+.row button{background:var(--pan2);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:12.5px;min-height:34px}
+.term{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:7px;padding:8px 10px;color:var(--mut);font:500 13px var(--pix)}
+.lbl{font:600 14px var(--pix);margin:14px 0 6px;display:flex;justify-content:space-between}
+.now{display:flex;gap:10px;align-items:flex-start;font-size:13px}.now b{font-weight:600;display:block}
+.tl{list-style:none;padding:0;margin:0;display:grid;gap:5px;font-size:13px}
+.tl li::before{content:"○";margin-right:8px;color:var(--mut)}.tl li.d::before{content:"●";color:var(--ok)}.tl li.c::before{content:"◐";color:var(--gold)}
+.sk{display:flex;flex-wrap:wrap;gap:6px}.sk span{background:#2b2342;border:1px solid #4a3b78;color:#d8ccff;border-radius:999px;padding:2px 9px;font-size:12px}
+</style>
+<aside class="side r" id="agent"></aside>
+</div>
+
+<script>
+{
+const $=s=>document.getElementById(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad=n=>String(n).padStart(2,"0");
+/* team: name, role, colour, hair, skin, desk [x,y] (low-res px), skills, steps */
+const T=[
+["Pia","Producer","#2dbfa8","#3b2418","#f1c7a0",[92,64],["planner","style library"],["Basahin ang brief","Basahin ang style card","Hatiin ang trabaho"]],
+["Sam","Script writer","#e0b21c","#5a3825","#e8b48a",[190,66],["humanizer","script-check"],["Basahin ang script","I-check vs cut","Ayusin ang linya"]],
+["Oli","Offline editor","#f08a2c","#111111","#f1c7a0",[318,62],["cut-prep","Claude Apply"],["Panoorin ang takes","Piliin ang best take","Cut at label"]],
+["Gia","Graphic designer","#e45f9e","#c58b4a","#f6d2b2",[72,176],["my-hook-style"],["Kunin ang icons mo","Mockups at cards","Ipasa sa animator"]],
+["Tyra","Typography artist","#9a7cf0","#2b1a12","#d9a27a",[122,176],["my-hook-style"],["Bebas Neue Bold","Gradient at glow","Sa salita mismo"]],
+["Ani","Animator","#4a8df0","#7a4a2a","#f1c7a0",[96,208],["remotion-video"],["Icon pops","3D phone","Counters at arrows"]],
+["Onyx","Online editor","#3ec46d","#222222","#c68a62",[364,62],["planner","broll-placer"],["Stock sa Planner","Walang tawid sa cut","Camera keys"]],
+["Sol","Sound designer","#22c4dd","#4b2e1e","#f1c7a0",[318,176],["my-sfx-style","music-ducking"],["Keyboard SFX","-24 dBFS ang SFX","-7 dBFS ang VO"]],
+["Cap","Caption artist","#e5a51c","#1d1d1d","#e8b48a",[366,176],["caption-sync"],["Word timing","Purple box","Isang yellow na salita"]],
+["Quin","QC reviewer","#8fcc2e","#2e1f17","#f6d2b2",[342,208],["script-check","export-qc"],["Brief check","Style card check","Export QC"]],
+["Lib","Librarian","#8b7cf6","#dddddd","#f1c7a0",[262,74],["style library"],["Style cards","Icons at fonts","Mga dating comps"]],
+["Renz","Ikaw · video editor","#2f6fd8","#1a1210","#d9a27a",[456,70],["approve","review"],["Tingnan ang export","Approve o ibalik","Ipadala sa client"]],
+["Ada","Art director","#ff6b6b","#6b2a1a","#f1c7a0",[128,226],["my-hook-style","frontend-design"],["Research ng bagong client","Kunin ang suggestions ng team","2-3 sample look para kay Renz"]],
+["Coby","Coach","#ff9f1c","#3b2418","#c68a62",[470,128],["skill-creator","memory"],["Basahin ang corrections ni Renz","Itanong ang dahilan","Isulat sa skill ng empleyado"]]];
+const STEP=[0,1,2,3,4,5,6,7,8,9];
+let P=[{n:"Walang bukas na project",c:"#6b7286",l:"·",t:[]}],pi=0;
+
+/* ---------- pixel map ---------- */
+const W=560,H=344,cv=$("map"),g=cv.getContext("2d");cv.width=W;cv.height=H;g.imageSmoothingEnabled=false;
+const bgc=document.createElement("canvas");bgc.width=W;bgc.height=H;const b=bgc.getContext("2d");
+let X=b;const F=(x,y,w,h,c)=>{X.fillStyle=c;X.fillRect(Math.round(x),Math.round(y),w,h)};
+const O=(x,y,w,h,c,o="#3a3442")=>{F(x,y,w,h,o);F(x+1,y+1,w-2,h-2,c)};
+const C=(cx,cy,r,c)=>{X.fillStyle=c;for(let dy=-r;dy<=r;dy++){const w=Math.round(Math.sqrt(r*r-dy*dy));X.fillRect(cx-w,cy+dy,w*2+1,1)}};
+let seed=7;const rnd=()=>(seed=(seed*9301+49297)%233280)/233280;
+/* outside */
+F(0,0,W,H,"#6aa54b");for(let i=0;i<520;i++)F(rnd()*W,rnd()*288,2,1,rnd()<.5?"#5c9640":"#78b257");
+F(0,290,W,10,"#c9b08f");for(let x=0;x<W;x+=12)F(x,290,1,10,"#b89d7a");
+F(0,300,W,32,"#4a4d57");for(let x=4;x<W;x+=24)F(x,315,12,2,"#e8d27a");F(0,332,W,12,"#c9b08f");F(140,252,16,38,"#c9b08f");
+F(36,120,24,8,"#c9b08f");F(36,128,8,124,"#c9b08f");
+const tree=(x,y,s=1)=>{F(x-1,y+4*s,3,4,"#6b4423");C(x,y,6*s,"#2f6b2f");C(x-1,y-1,5*s,"#3f8a3a");C(x-2,y-2,2,"#5aa84a")};
+const pine=(x,y)=>{F(x-1,y+6,2,3,"#6b4423");for(let i=0;i<4;i++)F(x-1-i*1.5,y-4+i*3,3+i*3,3,i%2?"#2b5f33":"#347a3c")};
+[[20,20],[44,46],[18,80],[30,150],[14,200],[46,226],[530,24],[546,60],[528,110],[544,160],[530,210],[548,236],[120,14],[250,12],[380,14],[470,14],[30,270],[90,268],[200,272],[300,266],[400,272],[470,276],[540,270]].forEach((t,i)=>i%3?tree(t[0],t[1]):pine(t[0],t[1]));
+for(let x=40;x<470;x+=58){F(x,280,1,10,"#2b2b33");F(x-2,279,5,2,"#ffe9a8")}
+for(let x=64;x<512;x+=12)O(x,240,10,5,"#3c8f3c","#2b6b2b");
+/* building */
+const BX=58,BY=26,BW=456,BH=214;F(BX,BY,BW,BH,"#585e73");
+const floor=(x,y,w,h,t)=>{if(t==="wood"){F(x,y,w,h,"#d9a066");for(let yy=y;yy<y+h;yy+=4){F(x,yy,w,1,"#c48a52");for(let xx=x+((yy/4)%2?6:0);xx<x+w;xx+=14)F(xx,yy,1,4,"#c48a52")}}
+ else if(t==="tile"){F(x,y,w,h,"#ece6d8");for(let xx=x;xx<x+w;xx+=8)F(xx,y,1,h,"#dcd4c3");for(let yy=y;yy<y+h;yy+=8)F(x,yy,w,1,"#dcd4c3")}
+ else if(t==="gray"){F(x,y,w,h,"#e3e7ee");for(let xx=x;xx<x+w;xx+=10)F(xx,y,1,h,"#cfd5df");for(let yy=y;yy<y+h;yy+=10)F(x,yy,w,1,"#cfd5df")}
+ else if(t==="check"){for(let yy=y;yy<y+h;yy+=8)for(let xx=x;xx<x+w;xx+=8)F(xx,yy,8,8,((xx-x+yy-y)/8)%2?"#c4d6f2":"#d8e5f8")}
+ else if(t==="carpet"){F(x,y,w,h,"#3c4a8e");for(let i=0;i<w*h/40;i++)F(x+rnd()*w,y+rnd()*h,1,1,"#4a5aa3")}
+ else if(t==="rose"){F(x,y,w,h,"#c98bb0");for(let xx=x;xx<x+w;xx+=6)F(xx,y,1,h,"#bd7ea4")}
+ else{F(x,y,w,h,"#d8d3c8");for(let yy=y;yy<y+h;yy+=10)for(let xx=x+((yy/10)%2?8:0);xx<x+w;xx+=16)F(xx,yy,1,10,"#c8c2b5");for(let yy=y;yy<y+h;yy+=10)F(x,yy,w,1,"#c8c2b5")}};
+const ROOM=[["Reception",62,30,116,88,"wood"],["Writers + Library",182,30,116,88,"tile"],["Edit bay",302,30,116,88,"gray"],
+["Design studio",62,154,116,82,"check"],["Sala",182,154,116,82,"wood"],["Sound + QC",302,154,116,82,"carpet"],["Office mo",422,30,88,206,"rose"]];
+ROOM.forEach(r=>floor(r[1],r[2],r[3],r[4],r[5]));
+floor(62,122,356,28,"hall");
+ROOM.forEach((r,i)=>{F(r[1],r[2],r[3],6,"#f4efe6");F(r[1],r[2]+6,r[3],1,"#c9c2b4")});
+/* door gaps to the hall */
+ROOM.forEach((r,i)=>{const dx=r[1]+r[3]/2-8;if(i===6)floor(418,128,4,16,"hall");else if(i<3)floor(dx,r[2]+r[4],16,4,"hall");else floor(dx,r[2]-4,16,4,"hall")});
+floor(58,128,4,14,"hall");O(52,126,6,18,"#8a5a34","#5a3a20");
+/* windows on top wall */
+for(let x=70;x<500;x+=40)if((x<170||x>196)&&(x<410||x>430)){O(x,30,16,5,"#a9dcff","#5b6a86")}
+/* ---- reception ---- */
+O(70,40,30,10,"#e8e2d6");F(72,42,26,2,"#6aa6ff");O(108,38,30,9,"#2c3140");X.font="6px monospace";
+O(80,58,30,10,"#f1eee8","#7a6a55");F(80,66,30,2,"#cfc6b6");
+O(126,82,36,14,"#2f6fa3","#1f4a6e");O(130,78,28,6,"#5a87b8","#2a4a6e");O(124,94,40,4,"#5a87b8","#2a4a6e");
+O(68,96,22,14,"#c24a3a","#7a2a20");F(70,98,18,2,"#e06a55");
+[[66,36],[170,36],[66,108],[170,104]].forEach(p=>{O(p[0],p[1]+5,6,5,"#b06a3b","#6b4423");C(p[0]+3,p[1]+2,4,"#3f8a3a");C(p[0]+2,p[1]+1,2,"#5bb04a")});
+/* ---- writers + library ---- */
+for(let i=0;i<4;i++){const x=232+i*16;O(x,32,15,18,"#8a5a34","#5a3a20");for(let s=0;s<3;s++)for(let k=0;k<5;k++)F(x+2+k*2.4,34+s*5,2,4,["#e25555","#4a8df0","#f0c23a","#43d17a","#9a7cf0"][(k+s+i)%5])}
+O(186,90,40,20,"#3e8a5a","#25603b");O(200,96,14,8,"#5a3a20","#3a2414");
+O(270,96,22,14,"#c0d8f5","#6a7a96");F(272,98,18,1,"#6a7a96");F(272,101,14,1,"#6a7a96");F(272,104,16,1,"#6a7a96");
+/* ---- edit bay ---- */
+O(306,36,40,14,"#ffffff","#7a8496");for(let i=0;i<4;i++)F(310+i*8,40,6,6,["#ffd36a","#ffb0c8","#a9dcff","#b8f0a8"][i]);
+O(356,36,22,12,"#20242e","#7a8496");F(358,38,18,8,"#2e5fa8");
+O(396,90,14,22,"#ececf2","#7a8496");F(398,94,10,1,"#999");F(398,100,10,1,"#999");
+C(406,40,4,"#3f8a3a");O(403,44,6,5,"#b06a3b","#6b4423");
+/* ---- design studio ---- */
+O(70,158,32,12,"#ffffff","#7a8496");F(72,160,8,8,"#ff7ab6");F(82,160,8,8,"#7ad0ff");F(92,160,8,8,"#ffd36a");
+O(150,200,22,26,"#f7f7f7","#7a8496");F(152,202,18,10,"#ffe0ec");F(152,214,18,10,"#e0f0ff");
+C(166,166,5,"#3f8a3a");O(163,171,6,5,"#b06a3b","#6b4423");
+/* ---- lounge ---- */
+O(188,176,46,34,"#3e8a5a","#25603b");F(191,179,40,28,"#4aa36a");
+O(194,170,34,7,"#3a6fc4","#24467e");O(192,174,6,10,"#3a6fc4","#24467e");O(224,174,6,10,"#3a6fc4","#24467e");
+O(203,186,16,7,"#6b4423","#3a2414");F(205,187,4,2,"#e25555");F(211,188,5,2,"#f0e6d0");
+O(244,180,36,22,"#2e6fd8","#1b3f7a");F(261,180,1,22,"#ffffff");F(246,190,32,1,"#9ec2ff");
+O(196,158,24,10,"#20242e","#555");F(198,160,20,6,"#3aa0ff");
+O(282,158,8,14,"#6a3fd6","#3a2484");F(283,160,6,4,"#8affd7");O(272,158,8,14,"#e2508f","#8a2a58");F(273,160,6,4,"#ffe08a");
+C(200,224,4,"#e2504a");C(216,226,4,"#3e8ef7");C(232,224,4,"#f0c23a");
+O(286,214,8,14,"#ececf2","#7a8496");F(287,216,6,3,"#a9dcff");
+C(186,218,4,"#3f8a3a");O(183,223,6,5,"#b06a3b","#6b4423");
+/* ---- sound + qc ---- */
+O(306,158,10,18,"#20222a","#000");C(311,164,3,"#555");C(311,171,2,"#444");O(404,158,10,18,"#20222a","#000");C(409,164,3,"#555");C(409,171,2,"#444");
+for(let i=0;i<5;i++)O(330+i*12,157,10,8,"#5a3fa0","#3a2470");
+O(384,210,26,20,"#ffffff","#7a8496");for(let i=0;i<4;i++){F(388,213+i*4,3,3,i<2?"#43d17a":"#cfd5df");F(393,214+i*4,14,1,"#9aa1b2")}
+C(310,226,4,"#3f8a3a");O(307,231,6,5,"#b06a3b","#6b4423");
+/* hall bits */
+[[110,128],[240,128],[360,128]].forEach(p=>{O(p[0],p[1],34,6,"#9aa1b2","#6a7084")});
+O(150,140,10,8,"#7ad0ff","#3a6a96");F(152,138,6,3,"#d8f0ff");
+const LAMP=[56,122];
+/* ---- your office ---- */
+F(432,50,68,34,"#e7b8d6");F(434,52,64,30,"#f2cde4");for(let x=438;x<496;x+=8)F(x,54,4,26,"#ecc2dc");
+O(484,36,20,6,"#ffd35a","#a87a10");F(488,37,12,3,"#fff2b0");
+for(let i=0;i<2;i++){O(426+i*16,96,15,18,"#8a5a34","#5a3a20");for(let s2=0;s2<3;s2++)for(let k=0;k<5;k++)F(428+i*16+k*2.4,98+s2*5,2,4,["#e25555","#4a8df0","#f0c23a","#43d17a","#9a7cf0"][(k+s2+i)%5])}
+O(440,168,48,12,"#4a3a8a","#2a1f5a");O(436,172,6,14,"#4a3a8a","#2a1f5a");O(486,172,6,14,"#4a3a8a","#2a1f5a");O(452,186,24,9,"#6b4423","#3a2414");F(456,188,6,3,"#f0e6d0");F(465,188,6,3,"#e25555");
+O(476,96,26,16,"#ffffff","#7a8496");F(480,100,8,8,"#43d17a");F(490,100,8,2,"#9aa1b2");F(490,104,6,2,"#9aa1b2");
+O(490,214,10,12,"#e7c040","#8a6a10");F(493,210,4,4,"#ffe08a");
+[[428,36],[500,150],[428,222],[500,222]].forEach(p=>{O(p[0],p[1]+5,6,5,"#b06a3b","#6b4423");C(p[0]+3,p[1]+2,4,"#3f8a3a");C(p[0]+2,p[1]+1,2,"#5bb04a")});
+/* lounge idle spots, desk seats */
+const SPOT=[[202,172,1],[214,172,1],[226,172,1],[241,191,0],[285,191,0],[200,226,1],[216,228,1],[232,226,1],[276,176,0],[286,176,0],[262,222,0],[248,222,0],[192,198,0],[288,224,0]];
+const spotOf=[0,1,2,3,4,5,6,7,8,9];
+const seat=i=>[T[i][5][0]+9,T[i][5][1]-1];
+const roomOf=(x,y)=>x>=420?6:y<120?(x<180?0:x<300?1:2):y>150?(x<180?3:x<300?4:5):-1;
+const door=r=>{if(r===6)return[424,136];const R_=ROOM[r];return[R_[1]+R_[3]/2,r<3?R_[2]+R_[4]+2:R_[2]-2]};
+const HALLY=136;
+function route(a,bp){const ra=roomOf(a[0],a[1]),rb=roomOf(bp[0],bp[1]);if(ra===rb&&ra>=0)return[bp];const p=[];
+ if(ra>=0){const d=door(ra);p.push(d,[d[0],HALLY])}const d2=rb>=0?door(rb):bp;p.push([d2[0],HALLY]);if(rb>=0)p.push(d2);p.push(bp);return p}
+/* characters */
+const ag=T.map((t,i)=>({i,x:i>=10?seat(i)[0]:SPOT[i][0],y:i>=10?seat(i)[1]:SPOT[i][1],path:[],face:1,st:i===10?"lib":i===11?"boss":i>=12?"staff":"idle",chat:null}));
+const atSpot=a=>a.i<10&&!a.path.length&&(a.st==="idle"||a.st==="done")&&SPOT[spotOf[a.i]]&&Math.abs(a.x-SPOT[spotOf[a.i]][0])<1&&Math.abs(a.y-SPOT[spotOf[a.i]][1])<1;
+X=g;
+function sprite(x,y,t,walk,f,sitting){x=Math.round(x);y=Math.round(y);const col=t[2],hair=t[3],skin=t[4];
+ F(x-5,y,10,2,"rgba(0,0,0,.25)");
+ if(!sitting){const s=walk?(Math.floor(f/8)%2):0;F(x-3,y-4+s,3,4-s,"#2c2f3a");F(x+1,y-4+(1-s),3,4-(1-s),"#2c2f3a")}
+ F(x-5,y-12,10,9,"#1d1f27");F(x-4,y-11,8,8,col);F(x-4,y-11,8,1,"rgba(255,255,255,.25)");
+ F(x-5,y-20,10,9,"#1d1f27");F(x-4,y-19,8,7,skin);F(x-4,y-20,8,3,hair);F(x-5,y-18,1,4,hair);F(x+4,y-18,1,4,hair);
+ F(x-2,y-15,1,2,"#20242e");F(x+1,y-15,1,2,"#20242e");F(x-1,y-13,2,1,"#c0705a")}
+function desk(i,on,done){const d=T[i][5];const x=d[0],y=d[1];
+ O(x+5,y-8,8,5,"#3e5fb8","#24365e");
+ return()=>{O(x,y,18,9,"#f4f5f8","#7a8496");F(x+1,y+7,16,2,"#d9dce4");O(x+4,y-4,10,7,"#20242e","#000");F(x+5,y-3,8,5,on?T[i][2]:done?"#2f8f5c":"#3a4560");F(x+14,y+2,3,2,"#9aa1b2")}}
+const dpx=p=>`left:${(p[0]/W*100).toFixed(2)}%;top:${(p[1]/H*100).toFixed(2)}%`;
+const ROOMTAG=ROOM.map((r,i)=>`<span class="rn lk${i===6?" p":""}" data-room="${i}" style="${dpx([r[1]+22,r[2]-3])}">${esc(r[0])}</span>`).join("");
+/* avatars */
+function avatar(i,size=16){const c=document.createElement("canvas");c.width=size;c.height=size;const old=X;X=c.getContext("2d");
+ F(0,0,size,size,"#2b3040");const t=T[i];F(3,12,10,4,t[2]);F(4,3,8,9,"#1d1f27");F(5,4,6,7,t[4]);F(4,2,8,3,t[3]);F(4,4,1,4,t[3]);F(11,4,1,4,t[3]);F(6,7,1,2,"#20242e");F(9,7,1,2,"#20242e");X=old;return c.toDataURL()}
+const AV=T.map((_,i)=>avatar(i));
+
+/* ---------- live link to the Planner (same site: the Planner writes localStorage "editingOffice") ---------- */
+let LIVE=null,run=true,sel=11,frame=0,carX=-30,active=-1,lastKey="",lastRun=null,needs=0,qn=0;
+const banter=["Tapos na ako!","Kape muna","Next na!","Ang ganda ng glow","Ping pong?","Nice cut!"];
+const feed=[];
+function readLive(){try{const v=JSON.parse(localStorage.getItem("editingOffice")||"null");LIVE=v&&v.project&&Date.now()-v.ts<15000?v:null}catch(e){LIVE=null}}
+function pName(){return LIVE?LIVE.project:"Walang bukas na project"}
+function log(i,txt){const d=new Date();feed.unshift([`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`,i,txt,pName()]);feed.length=Math.min(feed.length,7);
+ $("fl").innerHTML=feed.map(f=>`<li><time>${f[0]}</time><img src="${AV[f[1]]}" alt=""><b>${esc(T[f[1]][0])}</b><span class="pt"><i style="background:#7a3fd6">P</i>${esc(f[3])}</span><span>${esc(f[2])}</span></li>`).join("")}
+/* which employee does the running step */
+function roleFor(j){const s=(j.step||"")+" "+(j.kind||"");
+ if(/caption|subtitle/i.test(s))return 8;if(/sfx|sound|audio|music|mixer/i.test(s))return 7;
+ if(/check|verif|frames|qc|probe/i.test(s))return 9;if(/cut|label|take|razor|transcri/i.test(s))return 2;
+ if(/script/i.test(s))return 1;if(/icon|graphic|card|mockup|logo/i.test(s))return 3;
+ if(/text|title|font|typo/i.test(s))return 4;if(/anim|3d|camera|zoom|scene/i.test(s))return 5;
+ if(/read|brief|request|plan/i.test(s))return 0;return 6}
+function goDesk(i){const a=ag[i];a.st="going";a.path=route([a.x,a.y],seat(i))}
+function goSala(i){const a=ag[i];if(!a||i>=10)return;a.st="done";a.path=route([a.x,a.y],SPOT[spotOf[i]])}
+function sync(){readLive();const r=LIVE&&LIVE.running;const key=r?`${r.seq}|${r.kind}|${r.step}`:"";
+ if(key!==lastKey){if(r){const i=roleFor(r);if(i!==active){if(active>=0)goSala(active);active=i;goDesk(i);sel=i}log(active,`${r.seq} · ${r.step||r.kind}`)}
+  else{if(active>=0){log(active,`Tapos: ${lastRun?lastRun.seq:""}`);goSala(active);ag[11].chat=["Titingnan ko sa Planner",performance.now()];
+   $("toast").classList.add("on");$("tImg").src=AV[active];$("tTxt").innerHTML=`<b>${esc(T[active][0])}</b>: tapos na ang ${esc(lastRun?lastRun.seq:"")}. Tingnan mo sa Planner.`}active=-1}
+  lastKey=key;lastRun=r}
+ qn=LIVE&&LIVE.queue?LIVE.queue.length:0;const pr=ag[0];
+ if(qn&&pr.st!=="work"&&pr.st!=="going"&&active!==0)goDesk(0);if(!qn&&active!==0&&(pr.st==="work"||pr.st==="going"))goSala(0);
+ needs=LIVE&&LIVE.jobs?LIVE.jobs.filter(j=>j.state==="done").length:0;
+ if(LIVE&&LIVE.project!==P[0].n){P[0]={n:LIVE.project,c:"#7a3fd6",l:(LIVE.project[0]||"P").toUpperCase(),t:[]};log(0,"Binuksan ang "+LIVE.project)}
+ if(!LIVE&&P[0].n!=="Walang bukas na project"){P[0]={n:"Walang bukas na project",c:"#6b7286",l:"·",t:[]};log(0,"Sarado ang Planner")}}
+/* ---------- panels ---------- */
+function bubbleText(a){if(a.i===active&&LIVE&&LIVE.running){const r=LIVE.running;return`✎ ${r.seq} · ${r.step||r.kind}${r.pct!=null?" · "+Math.round(r.pct)+"%":""}`}
+ if(a.i===0&&qn)return`▤ ${qn} sa pila`;return null}
+function panels(){const working=ag.filter(a=>a.st==="work"||a.st==="going").length;$("sWork").textContent=working;
+ const sq=LIVE?LIVE.seqs||[]:[];const ap=sq.filter(x=>x.approved).length;$("sDone").textContent=sq.length?ap+"/"+sq.length:"0";
+ $("sNeed").textContent=needs;$("sNeedBox").classList.toggle("on",needs>0);
+ $("lvN").textContent=LIVE?LIVE.project:"Hindi bukas";$("lvS").textContent=LIVE?(LIVE.running?`${LIVE.running.seq} · ${Math.round(LIVE.running.pct||0)}%`:"Walang tumatakbo"):"Buksan ang Planner";
+ $("lvI").style.background=LIVE?"var(--ok)":"#6b7286";
+ const rows=T.map((t,i)=>{const a=ag[i];const st=a.st==="work"?"w":a.st==="lib"?"w":"";
+  const tx=bubbleText(a)||(a.st==="going"?"→ papunta sa desk":a.st==="lib"?"▤ hawak ang client cards":a.st==="boss"?"★ nasa office mo":a.st==="staff"?(i===12?"★ handa sa bagong client":"◎ nanonood ng corrections"):"☕ tambay sa sala");
+  return`<div class="ag${i===sel?" sel":""}" data-i="${i}"><img src="${AV[i]}" alt=""><div><b>${esc(t[0])}</b><span class="rt">${esc(t[1])}</span><p>${esc(tx)}</p></div><span class="dot ${st}"></span></div>`}).join("");
+ const run_=LIVE&&LIVE.running?LIVE.running.seq:"";const qs=new Set(LIVE&&LIVE.queue?LIVE.queue.map(q=>q.seq):[]);
+ const parts=sq.map(x=>`<div class="pt2"><b>${esc(x.name)}</b><span>${esc(x.label||"")}</span><em class="${x.seq===run_||x.name===run_||x.id===run_?"r":qs.has(x.name)||qs.has(x.id)?"q":x.approved?"a":""}">${x.name===run_||x.id===run_?"ginagawa":qs.has(x.name)||qs.has(x.id)?"sa pila":x.approved?"✓ approved":esc(x.version||"")}</em></div>`).join("");
+ $("projs").innerHTML=LIVE?`<div class="proj" style="--pc:#7a3fd6"><div class="ph"><b>${esc(LIVE.project)}</b><em>${sq.length}</em></div><small>${esc(LIVE.client||"")}</small><div class="pbar"><i style="width:${sq.length?ap/sq.length*100:0}%"></i></div><small>${ap}/${sq.length} parts approved</small><div class="parts">${parts}</div></div><div class="proj" style="--pc:#3e8ef7"><div class="ph"><b>Team</b><em>13</em></div>${rows}</div>`
+  :`<div class="proj" style="--pc:#6b7286"><div class="ph"><b>Walang bukas na project</b></div><small>Buksan ang Planner at isang .planner file. Lalabas dito ang mga part at kung sino ang gumagawa.</small></div><div class="proj" style="--pc:#3e8ef7"><div class="ph"><b>Team</b><em>13</em></div>${rows}</div>`;
+ const t=T[sel],a=ag[sel];const stt=a.st==="work"?"Gumagawa":a.st==="going"?"Naglalakad":a.st==="lib"?"Bukas palagi":a.st==="boss"?"Nasa office":a.st==="staff"?"Naka-duty":"Tambay sa sala";
+ const dc=a.st==="work"||a.st==="lib"?"w":"";const now=bubbleText(a)||stt;
+ $("agent").innerHTML=`<h2>${sel===11?"Ikaw":"Empleyado"} <span style="color:var(--mut);font-size:13px">${sel+1}/${T.length}</span></h2><div class="big"><img src="${AV[sel]}" alt=""><div><b>${esc(t[0])}</b><small>${esc(t[1])}</small></div></div>
+ <div class="desc">${esc(sel===13?"Isinusulat ko sa skill ng tamang empleyado ang bawat correction mo. Itatanong ko muna ang dahilan bago gawing rule.":sel===12?"Gumagawa ako ng style card para sa bagong client, kasama ang suggestions ng team.":sel===10?"Pindutin ang Library para makita ang brand ng bukas na project.":sel===11?"Ikaw ang huling titingin bago ipadala sa client.":"Skill file: editing-office/roles")}</div>
+ <div class="row"><span class="dot ${dc}"></span><b style="font-weight:600">${stt}</b><span style="margin-left:auto;display:flex;gap:6px"><button data-zoomto="${sel}">Igitna</button></span></div>
+ <div class="lbl">Ngayon</div><div class="now"><img src="${AV[sel]}" alt="" style="width:22px;height:22px;image-rendering:pixelated"><div><b>${esc(now)}</b><small style="color:var(--mut)">${esc(pName())}</small></div></div>
+ <div class="lbl">Trabaho</div><ul class="tl">${t[7].map(s=>`<li>${esc(s)}</li>`).join("")}</ul>
+ <div class="lbl">Skills</div><div class="sk">${t[6].map(s=>`<span>${esc(s)}</span>`).join("")}</div>`}
+/* ---------- zoom into a room ---------- */
+let Z={s:1,fx:.5,fy:.5};
+function applyZoom(){const s=Z.s;let tx=(0.5-Z.fx*s)*100,ty=(0.5-Z.fy*s)*100;tx=Math.min(0,Math.max((1-s)*100,tx));ty=Math.min(0,Math.max((1-s)*100,ty));
+ $("zw").style.transform=`translate(${tx}%,${ty}%) scale(${s})`;$("zOut").hidden=s<=1.01;$("feed").classList.toggle("min",s>1.01)}
+function zoomTo(x,y,w,h){Z.s=Math.min(3.2,Math.max(1,Math.min(W/w,H/h)*0.92));Z.fx=(x+w/2)/W;Z.fy=(y+h/2)/H;applyZoom()}
+function zoomBy(k){Z.s=Math.min(3.2,Math.max(1,Z.s*k));applyZoom()}
+/* ---------- events ---------- */
+document.addEventListener("pointerdown",e=>{
+ const rt=e.target.closest("[data-room]");if(rt){const r=ROOM[+rt.dataset.room];zoomTo(r[1]-4,r[2]-12,r[3]+8,r[4]+18);return}
+ const zt=e.target.closest("[data-zoomto]");if(zt){const a=ag[+zt.dataset.zoomto];zoomTo(a.x-40,a.y-40,80,60);return}
+ const r=e.target.closest("[data-i]");if(r){sel=+r.dataset.i;panels();if(sel===10)libOpen()}});
+$("zIn").onclick=()=>zoomBy(1.4);$("zMin").onclick=()=>zoomBy(1/1.4);$("zOut").onclick=()=>{Z={s:1,fx:.5,fy:.5};applyZoom()};
+$("libBtn").onclick=()=>libOpen();
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){Z={s:1,fx:.5,fy:.5};applyZoom();$("libp").classList.remove("on")}});
+$("fBtn").onclick=()=>$("feed").classList.toggle("min");
+$("tBtn").onclick=()=>$("toast").classList.remove("on");
+$("auto").onclick=e=>{run=!run;e.target.setAttribute("aria-pressed",String(run));e.target.textContent=run?"❚❚ Pause":"▶ Play"};
+window.addEventListener("storage",e=>{if(e.key==="editingOffice"){sync();panels()}});
+/* ---------- library: the open project's brand from the Planner ---------- */
+function libOpen(){const b=LIVE&&LIVE.brand;const col=b&&b.colors?b.colors:[],fo=b&&b.fonts?b.fonts:[];
+ $("libp").innerHTML=`<h3>Library · ${esc(LIVE?LIVE.project:"walang bukas na project")} <button id="lx" aria-label="Isara">×</button></h3><small style="color:var(--mut)">Brand ng project na bukas sa Planner. Ang buong client card ay nasa private repo mo na editing-office/clients.</small>
+ ${b?`<div class="lsec"><div><b>Colors</b><ul>${col.map(c=>`<li><span style="display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;background:${esc(c.hex)}"></span>${esc(c.name||"")} ${esc(c.hex||"")}${c.use?" · "+esc(c.use):""}</li>`).join("")||"<li>wala pa</li>"}</ul></div>
+ <div><b>Fonts</b><ul>${fo.map(f=>`<li>${esc(f.family||"")}${f.role?" · "+esc(f.role):""}${f.use?" · "+esc(f.use):""}</li>`).join("")||"<li>wala pa</li>"}</ul></div>
+ <div><b>Rules</b><ul><li>${esc(b.rules||"wala pa")}</li></ul></div></div>`:`<p style="color:var(--mut)">Buksan ang isang project sa Planner para lumabas ang brand nito.</p>`}
+ <div class="lfix"><b>Paalala:</b> binabasa ito ng lahat bago magtrabaho. Naa-update ito tuwing may correction sa Brand window o sa repo.</div>`;$("libp").classList.add("on");
+ $("lx").onclick=()=>$("libp").classList.remove("on")}
+/* ---------- loop ---------- */
+let last=0;const red=matchMedia("(prefers-reduced-motion: reduce)").matches;
+function tick(ts){const dt=Math.min(50,ts-(last||ts));last=ts;if(run){frame++;
+ ag.forEach(a=>{if(!a.path.length)return;const tgt=a.path[0];const dx=tgt[0]-a.x,dy=tgt[1]-a.y,d=Math.hypot(dx,dy),sp=red?999:dt*0.045;
+  if(d<=sp){a.x=tgt[0];a.y=tgt[1];a.path.shift();if(!a.path.length&&a.st==="going")a.st="work"}else{a.x+=dx/d*sp;a.y+=dy/d*sp}});
+ if(frame%240===120){const idle=ag.filter(atSpot);if(idle.length){const z=idle[Math.floor(Math.random()*idle.length)];const used=new Set(spotOf);const free=SPOT.map((_,k)=>k).filter(k=>!used.has(k));if(free.length){const k=free[Math.floor(Math.random()*free.length)];spotOf[z.i]=k;z.path=route([z.x,z.y],SPOT[k])}}}
+ if(frame%180===0){const idle=ag.filter(atSpot);if(idle.length){const z=idle[Math.floor(Math.random()*idle.length)];z.chat=[banter[Math.floor(Math.random()*banter.length)],ts]}}
+ carX=(carX+dt*0.05)%(W+60)}
+ if(frame%45===0)sync();draw(ts);if(frame%10===0)overlays(ts);if(frame%30===0)panels();requestAnimationFrame(tick)}
+function draw(ts){g.drawImage(bgc,0,0);
+ const cx=carX-30;O(cx,305,22,9,"#e8e2d6","#555");F(cx+14,306,6,3,"#9fd3ff");F(cx+2,313,4,2,"#222");F(cx+15,313,4,2,"#222");
+ const fronts=[];T.forEach((t,i)=>{if(i>=12)return;const a=ag[i];fronts.push([t[5][1],desk(i,a.st==="work"||a.st==="lib"||(i===11&&needs>0),false)])});
+ const people=ag.map(a=>[a.y,()=>{const s=seat(a.i),sit=(a.i<12&&!a.path.length&&Math.abs(a.x-s[0])<1&&Math.abs(a.y-s[1])<1)||(atSpot(a)&&SPOT[spotOf[a.i]][2]===1);const bob=(a.st==="work"&&Math.floor(ts/220)%2)?1:0;sprite(a.x,a.y-bob,T[a.i],a.path.length>0,frame,sit)}]);
+ [...people,...fronts.map(f=>[f[0]+0.5,f[1]])].sort((p,q)=>p[0]-q[0]).forEach(p=>p[1]())}
+function overlays(ts){let h="";ag.forEach(a=>{const t=T[a.i];const full=a.i===sel||a.st==="work"||a.st==="going"||a.st==="lib"||a.st==="boss"||a.st==="staff";
+  h+=`<span class="nt${a.i===sel?" sel":""}${full?"":" s"}" data-i="${a.i}" style="${dpx([a.x,a.y+3])}"><i style="background:${t[2]}">${t[0][0]}</i>${full?esc(t[0]):""}</span>`;
+  let bt=bubbleText(a),cls="";if(!bt){if(a.st==="going")bt="→ desk";else if(a.st==="lib")bt="▤ Client cards";else if(a.i===13&&LIVE&&LIVE.running&&/revis/i.test(LIVE.running.kind||""))bt="Inaaral ang binago mo";else if(a.i===12&&Math.floor(ts/9000)%2)bt="Bagong client? Ako bahala";else if(a.i===11&&!LIVE)bt="Buksan ang Planner";else if(a.chat&&ts-a.chat[1]<2600)bt=a.chat[0]}
+  if(a.i===11&&needs>0){bt=`✋ ${needs} tapos, i-review`;cls=" y"}
+  if(bt)h+=`<span class="bb${cls}" style="${dpx([a.x,a.y-23])}">${esc(bt)}</span>`});$("ov").innerHTML=h}
+$("rooms").innerHTML=ROOMTAG;sync();panels();applyZoom();requestAnimationFrame(tick);
+
+}
+</script>
+</body>
+</html>
