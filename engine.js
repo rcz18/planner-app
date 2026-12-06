@@ -53,6 +53,18 @@ function loadMatte(m, onReady) {
 /* host: an element in the app. project: the parsed .planner file. src: object URL of the video. */
 /* v17.17: a B-roll layer = a real stock clip (e.broll). Right-click it on the timeline to swap in one of its alternatives (e.broll._pick = index in alts). */
 export function brollNow(e) { const b = e && e.broll; if (!b) return null; const i = b._pick; if (Number.isInteger(i) && i >= 0 && b.alts && b.alts[i]) return { ...b, ...b.alts[i] }; return b; }
+/* v17.18: Chrome ignores @font-face inside a shadow root, so the project's font
+   rules (@import font CSS and @font-face) are also added to the page itself. */
+const _fontKeys = new Set();
+function hoistFonts(css) {
+  css = String(css || '');
+  for (const m of css.matchAll(/@import\s+url\(\s*['"]?([^'")]+)['"]?\s*\)[^;]*;/g)) {
+    const href = m[1]; if (_fontKeys.has(href)) continue; _fontKeys.add(href);
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l);
+  }
+  const ff = [...css.matchAll(/@font-face\s*\{[^}]*\}/g)].map(m => m[0]).filter(r => !_fontKeys.has(r));
+  if (ff.length) { ff.forEach(r => _fontKeys.add(r)); const s = document.createElement('style'); s.textContent = ff.join('\n'); document.head.appendChild(s); }
+}
 export function createPreview(host, project, src, opts) {
   opts = opts || {};
   host.innerHTML = '';
@@ -63,6 +75,7 @@ export function createPreview(host, project, src, opts) {
     `\n:host{display:block}\n.frame{border-radius:0!important}\n.playBtn,.tcLive{display:none!important}\n.ov.pa-sel{outline:2px dashed rgba(255,224,138,.9);outline-offset:4px}` +
     `\n.uTxt{font:900 italic 6.4cqw/1.05 'Roboto Condensed',Roboto,sans-serif;color:#fff;text-align:center;white-space:pre-line;text-shadow:0 .25cqw .9cqw rgba(0,0,0,.65),0 0 .15cqw rgba(0,0,0,.5)}`;
   root.appendChild(st);
+  hoistFonts(project.css);
   /* v17.11: the app's monitor sizes itself to the frame shape; an older per-project :host size rule in the plan's CSS must not crop it */
   if (host.id === 'monitor') { const fit = document.createElement('style'); fit.textContent = ':host{width:min(100cqw,calc(100cqh * var(--ar,1.7778)))!important;max-height:100cqh!important;aspect-ratio:var(--ar,16/9)!important}'; root.appendChild(fit); }
   /* animations that only start when a [data-show] turns on (their CSS rule has .show); every other animation keeps the element's own start */
