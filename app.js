@@ -990,3 +990,24 @@ window.__planner = { load: d => { fh = null; return load(normalize(d)); }, peek:
 
 /* 📎 inspiration on every note box (paste / drop / pick images and videos) */
 refs = wireRefs({ getS: () => S, saveFile, srcOf: r => mediaSrc({ id: r.id, file: r.file, data: r.data }), onChange: () => { changedNow(); }, status });
+
+/* v17.18: Editing Office link. Every 1.5 s the open project, its parts and what Claude is doing go to
+   localStorage "editingOffice", which office.html (same site) reads to move its pixel team. */
+function publishOffice() {
+  try {
+    if (!P) { localStorage.setItem('editingOffice', JSON.stringify({ ts: Date.now(), project: null })); return; }
+    const seqs = (P.sequences || []).filter(s => !s.mirror).map(s => ({ id: s.id, name: s.name || s.id, label: s.label || '', version: s.version || '', approved: !!(s.review && s.review.approved) }));
+    const cur = hq && hq.job && hq.job.state === 'running' ? hq.job : null;
+    const jl = Object.values(jobs || {}).map(j => ({ seq: j.seq, pct: j.pct, step: j.step, state: j.state }));
+    const lead = cur || jl.find(j => j.state === 'working') || null;
+    const b = P.brand || null;
+    localStorage.setItem('editingOffice', JSON.stringify({
+      ts: Date.now(), project: P.name || P.id, client: P.client || '', id: P.id, cur: S && S.id, seqs,
+      brand: b ? { colors: (b.colors || []).map(c => ({ name: c.name, hex: c.hex, use: c.use })), fonts: (b.fonts || []).map(f => ({ role: f.role, family: f.family, use: f.use })), rules: b.rules || '' } : null,
+      running: lead ? { seq: lead.seq, kind: lead.kind || '', step: lead.step || '', pct: lead.pct } : null,
+      queue: hq && hq.queue ? hq.queue.map(q => ({ seq: q.seq, kind: q.kind })) : [],
+      jobs: jl
+    }));
+  } catch (e) {}
+}
+setInterval(publishOffice, 1500);
