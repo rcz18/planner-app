@@ -352,6 +352,7 @@ $("fBtn").onclick=()=>$("feed").classList.toggle("min");
 $("tBtn").onclick=()=>$("toast").classList.remove("on");
 $("auto").onclick=e=>{run=!run;e.target.setAttribute("aria-pressed",String(run));e.target.textContent=run?"❚❚ Pause":"▶ Play"};
 window.addEventListener("storage",e=>{if(e.key==="editingOffice"){sync();panels()}});
+setInterval(()=>{sync();panels()},1000);
 /* ---------- library: the open project's brand from the Planner ---------- */
 function libOpen(){const b=LIVE&&LIVE.brand;const col=b&&b.colors?b.colors:[],fo=b&&b.fonts?b.fonts:[];
  $("libp").innerHTML=`<h3>Library · ${esc(LIVE?LIVE.project:"walang bukas na project")} <button id="lx" aria-label="Isara">×</button></h3><small style="color:var(--mut)">Brand ng project na bukas sa Planner. Ang buong client card ay nasa private repo mo na editing-office/clients.</small>
