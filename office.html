@@ -40,7 +40,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .ib[aria-pressed=false]{color:var(--mut)}
 </style>
 <div class="top">
-<div class="logo"><b>Editing Office</b><span>Live · Planner</span></div>
+<div class="logo"><b>Editing Office</b><span>Live · Preview Studio</span></div>
 <div class="stats">
 <div class="stat"><b>7</b><small>kwarto</small></div>
 <div class="stat"><b>13</b><small>empleyado</small></div>
@@ -48,7 +48,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 <div class="stat"><b id="sDone">0</b><small>tapos</small></div>
 <div class="stat need" id="sNeedBox"><b id="sNeed">0</b><small>kailangan ka</small></div>
 </div>
-<div class="acct"><i id="lvI" style="background:#6b7286">P</i><div><b id="lvN" style="font-weight:600">Hindi bukas</b><small id="lvS">Buksan ang Planner</small></div></div>
+<div class="acct"><i id="lvI" style="background:#6b7286">P</i><div><b id="lvN" style="font-weight:600">Hindi bukas</b><small id="lvS">Buksan ang Preview Studio</small></div></div>
 
 <div class="ctl"><button class="ib" id="libBtn">📚 Library</button><button class="ib" id="zIn" aria-label="Zoom in">＋</button><button class="ib" id="zMin" aria-label="Zoom out">－</button><button class="ib" id="zOut" hidden>⤢ Buong office</button><button class="ib" id="auto" aria-pressed="true">❚❚ Pause</button></div>
 </div>
@@ -303,21 +303,21 @@ function goDesk(i){const a=ag[i];a.st="going";a.path=route([a.x,a.y],seat(i))}
 function goSala(i){const a=ag[i];if(!a||i>=10)return;a.st="done";a.path=route([a.x,a.y],SPOT[spotOf[i]])}
 function sync(){readLive();const r=LIVE&&LIVE.running;const key=r?`${r.seq}|${r.kind}|${r.step}`:"";
  if(key!==lastKey){if(r){const i=roleFor(r);if(i!==active){if(active>=0)goSala(active);active=i;goDesk(i);sel=i}log(active,`${r.seq} · ${r.step||r.kind}`)}
-  else{if(active>=0){log(active,`Tapos: ${lastRun?lastRun.seq:""}`);goSala(active);ag[11].chat=["Titingnan ko sa Planner",performance.now()];
-   $("toast").classList.add("on");$("tImg").src=AV[active];$("tTxt").innerHTML=`<b>${esc(T[active][0])}</b>: tapos na ang ${esc(lastRun?lastRun.seq:"")}. Tingnan mo sa Planner.`}active=-1}
+  else{if(active>=0){log(active,`Tapos: ${lastRun?lastRun.seq:""}`);goSala(active);ag[11].chat=["Titingnan ko sa Preview Studio",performance.now()];
+   $("toast").classList.add("on");$("tImg").src=AV[active];$("tTxt").innerHTML=`<b>${esc(T[active][0])}</b>: tapos na ang ${esc(lastRun?lastRun.seq:"")}. Tingnan mo sa Preview Studio.`}active=-1}
   lastKey=key;lastRun=r}
  qn=LIVE&&LIVE.queue?LIVE.queue.length:0;const pr=ag[0];
  if(qn&&pr.st!=="work"&&pr.st!=="going"&&active!==0)goDesk(0);if(!qn&&active!==0&&(pr.st==="work"||pr.st==="going"))goSala(0);
  needs=LIVE&&LIVE.jobs?LIVE.jobs.filter(j=>j.state==="done").length:0;
  if(LIVE&&LIVE.project!==P[0].n){P[0]={n:LIVE.project,c:"#7a3fd6",l:(LIVE.project[0]||"P").toUpperCase(),t:[]};log(0,"Binuksan ang "+LIVE.project)}
- if(!LIVE&&P[0].n!=="Walang bukas na project"){P[0]={n:"Walang bukas na project",c:"#6b7286",l:"·",t:[]};log(0,"Sarado ang Planner")}}
+ if(!LIVE&&P[0].n!=="Walang bukas na project"){P[0]={n:"Walang bukas na project",c:"#6b7286",l:"·",t:[]};log(0,"Sarado ang Preview Studio")}}
 /* ---------- panels ---------- */
 function bubbleText(a){if(a.i===active&&LIVE&&LIVE.running){const r=LIVE.running;return`✎ ${r.seq} · ${r.step||r.kind}${r.pct!=null?" · "+Math.round(r.pct)+"%":""}`}
  if(a.i===0&&qn)return`▤ ${qn} sa pila`;return null}
 function panels(){const working=ag.filter(a=>a.st==="work"||a.st==="going").length;$("sWork").textContent=working;
  const sq=LIVE?LIVE.seqs||[]:[];const ap=sq.filter(x=>x.approved).length;$("sDone").textContent=sq.length?ap+"/"+sq.length:"0";
  $("sNeed").textContent=needs;$("sNeedBox").classList.toggle("on",needs>0);
- $("lvN").textContent=LIVE?LIVE.project:"Hindi bukas";$("lvS").textContent=LIVE?(LIVE.running?`${LIVE.running.seq} · ${Math.round(LIVE.running.pct||0)}%`:"Walang tumatakbo"):"Buksan ang Planner";
+ $("lvN").textContent=LIVE?LIVE.project:"Hindi bukas";$("lvS").textContent=LIVE?(LIVE.running?`${LIVE.running.seq} · ${Math.round(LIVE.running.pct||0)}%`:"Walang tumatakbo"):"Buksan ang Preview Studio";
  $("lvI").style.background=LIVE?"var(--ok)":"#6b7286";
  const rows=T.map((t,i)=>{const a=ag[i];const st=a.st==="work"?"w":a.st==="lib"?"w":"";
   const tx=bubbleText(a)||(a.st==="going"?"→ papunta sa desk":a.st==="lib"?"▤ hawak ang client cards":a.st==="boss"?"★ nasa office mo":a.st==="staff"?(i===12?"★ handa sa bagong client":"◎ nanonood ng corrections"):"☕ tambay sa sala");
@@ -325,7 +325,7 @@ function panels(){const working=ag.filter(a=>a.st==="work"||a.st==="going").leng
  const run_=LIVE&&LIVE.running?LIVE.running.seq:"";const qs=new Set(LIVE&&LIVE.queue?LIVE.queue.map(q=>q.seq):[]);
  const parts=sq.map(x=>`<div class="pt2"><b>${esc(x.name)}</b><span>${esc(x.label||"")}</span><em class="${x.seq===run_||x.name===run_||x.id===run_?"r":qs.has(x.name)||qs.has(x.id)?"q":x.approved?"a":""}">${x.name===run_||x.id===run_?"ginagawa":qs.has(x.name)||qs.has(x.id)?"sa pila":x.approved?"✓ approved":esc(x.version||"")}</em></div>`).join("");
  $("projs").innerHTML=LIVE?`<div class="proj" style="--pc:#7a3fd6"><div class="ph"><b>${esc(LIVE.project)}</b><em>${sq.length}</em></div><small>${esc(LIVE.client||"")}</small><div class="pbar"><i style="width:${sq.length?ap/sq.length*100:0}%"></i></div><small>${ap}/${sq.length} parts approved</small><div class="parts">${parts}</div></div><div class="proj" style="--pc:#3e8ef7"><div class="ph"><b>Team</b><em>13</em></div>${rows}</div>`
-  :`<div class="proj" style="--pc:#6b7286"><div class="ph"><b>Walang bukas na project</b></div><small>Buksan ang Planner at isang .planner file. Lalabas dito ang mga part at kung sino ang gumagawa.</small></div><div class="proj" style="--pc:#3e8ef7"><div class="ph"><b>Team</b><em>13</em></div>${rows}</div>`;
+  :`<div class="proj" style="--pc:#6b7286"><div class="ph"><b>Walang bukas na project</b></div><small>Buksan ang Preview Studio at isang .planner file. Lalabas dito ang mga part at kung sino ang gumagawa.</small></div><div class="proj" style="--pc:#3e8ef7"><div class="ph"><b>Team</b><em>13</em></div>${rows}</div>`;
  const t=T[sel],a=ag[sel];const stt=a.st==="work"?"Gumagawa":a.st==="going"?"Naglalakad":a.st==="lib"?"Bukas palagi":a.st==="boss"?"Nasa office":a.st==="staff"?"Naka-duty":"Tambay sa sala";
  const dc=a.st==="work"||a.st==="lib"?"w":"";const now=bubbleText(a)||stt;
  $("agent").innerHTML=`<h2>${sel===11?"Ikaw":"Empleyado"} <span style="color:var(--mut);font-size:13px">${sel+1}/${T.length}</span></h2><div class="big"><img src="${AV[sel]}" alt=""><div><b>${esc(t[0])}</b><small>${esc(t[1])}</small></div></div>
@@ -355,10 +355,10 @@ window.addEventListener("storage",e=>{if(e.key==="editingOffice"){sync();panels(
 setInterval(()=>{sync();panels()},1000);
 /* ---------- library: the open project's brand from the Planner ---------- */
 function libOpen(){const b=LIVE&&LIVE.brand;const col=b&&b.colors?b.colors:[],fo=b&&b.fonts?b.fonts:[];
- $("libp").innerHTML=`<h3>Library · ${esc(LIVE?LIVE.project:"walang bukas na project")} <button id="lx" aria-label="Isara">×</button></h3><small style="color:var(--mut)">Brand ng project na bukas sa Planner. Ang buong client card ay nasa private repo mo na editing-office/clients.</small>
+ $("libp").innerHTML=`<h3>Library · ${esc(LIVE?LIVE.project:"walang bukas na project")} <button id="lx" aria-label="Isara">×</button></h3><small style="color:var(--mut)">Brand ng project na bukas sa Preview Studio. Ang buong client card ay nasa private repo mo na editing-office/clients.</small>
  ${b?`<div class="lsec"><div><b>Colors</b><ul>${col.map(c=>`<li><span style="display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;background:${esc(c.hex)}"></span>${esc(c.name||"")} ${esc(c.hex||"")}${c.use?" · "+esc(c.use):""}</li>`).join("")||"<li>wala pa</li>"}</ul></div>
  <div><b>Fonts</b><ul>${fo.map(f=>`<li>${esc(f.family||"")}${f.role?" · "+esc(f.role):""}${f.use?" · "+esc(f.use):""}</li>`).join("")||"<li>wala pa</li>"}</ul></div>
- <div><b>Rules</b><ul><li>${esc(b.rules||"wala pa")}</li></ul></div></div>`:`<p style="color:var(--mut)">Buksan ang isang project sa Planner para lumabas ang brand nito.</p>`}
+ <div><b>Rules</b><ul><li>${esc(b.rules||"wala pa")}</li></ul></div></div>`:`<p style="color:var(--mut)">Buksan ang isang project sa Preview Studio para lumabas ang brand nito.</p>`}
  <div class="lfix"><b>Paalala:</b> binabasa ito ng lahat bago magtrabaho. Naa-update ito tuwing may correction sa Brand window o sa repo.</div>`;$("libp").classList.add("on");
  $("lx").onclick=()=>$("libp").classList.remove("on")}
 /* ---------- loop ---------- */
@@ -377,7 +377,7 @@ function draw(ts){g.drawImage(bgc,0,0);
  [...people,...fronts.map(f=>[f[0]+0.5,f[1]])].sort((p,q)=>p[0]-q[0]).forEach(p=>p[1]())}
 function overlays(ts){let h="";ag.forEach(a=>{const t=T[a.i];const full=a.i===sel||a.st==="work"||a.st==="going"||a.st==="lib"||a.st==="boss"||a.st==="staff";
   h+=`<span class="nt${a.i===sel?" sel":""}${full?"":" s"}" data-i="${a.i}" style="${dpx([a.x,a.y+3])}"><i style="background:${t[2]}">${t[0][0]}</i>${full?esc(t[0]):""}</span>`;
-  let bt=bubbleText(a),cls="";if(!bt){if(a.st==="going")bt="→ desk";else if(a.st==="lib")bt="▤ Client cards";else if(a.i===13&&LIVE&&LIVE.running&&/revis/i.test(LIVE.running.kind||""))bt="Inaaral ang binago mo";else if(a.i===12&&Math.floor(ts/9000)%2)bt="Bagong client? Ako bahala";else if(a.i===11&&!LIVE)bt="Buksan ang Planner";else if(a.chat&&ts-a.chat[1]<2600)bt=a.chat[0]}
+  let bt=bubbleText(a),cls="";if(!bt){if(a.st==="going")bt="→ desk";else if(a.st==="lib")bt="▤ Client cards";else if(a.i===13&&LIVE&&LIVE.running&&/revis/i.test(LIVE.running.kind||""))bt="Inaaral ang binago mo";else if(a.i===12&&Math.floor(ts/9000)%2)bt="Bagong client? Ako bahala";else if(a.i===11&&!LIVE)bt="Buksan ang Preview Studio";else if(a.chat&&ts-a.chat[1]<2600)bt=a.chat[0]}
   if(a.i===11&&needs>0){bt=`✋ ${needs} tapos, i-review`;cls=" y"}
   if(bt)h+=`<span class="bb${cls}" style="${dpx([a.x,a.y-23])}">${esc(bt)}</span>`});$("ov").innerHTML=h}
 $("rooms").innerHTML=ROOMTAG;sync();panels();applyZoom();requestAnimationFrame(tick);

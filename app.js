@@ -1,11 +1,11 @@
-import { createPreview, frameAR } from './engine.js?v=17.19';
-import { createTimeline, fmtTC } from './timeline.js?v=17.19';
-import { attachTools, wireMic } from './tools.js?v=17.19';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.19';
-import { wireRefs, refsText } from './refs.js?v=17.19';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.19';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.19';
-import { openProgress, sound, kindName } from './progress.js?v=17.19';
+import { createPreview, frameAR } from './engine.js?v=17.20';
+import { createTimeline, fmtTC } from './timeline.js?v=17.20';
+import { attachTools, wireMic } from './tools.js?v=17.20';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.20';
+import { wireRefs, refsText } from './refs.js?v=17.20';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.20';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.20';
+import { openProgress, sound, kindName } from './progress.js?v=17.20';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -33,7 +33,7 @@ function status(t) { if (t) console.log('[Planner]', t); $('#msg').textContent =
 function paintTitle() {
   const name = fh ? fh.name : (P ? (P.name || 'Untitled') + '.planner' : '');
   $('#fileName').innerHTML = P ? `${esc(name)} ${dirty() ? '<span class="dirty">● not saved</span>' : '<span class="ok">saved</span>'}` : '';
-  document.title = P ? `${dirty() ? '● ' : ''}${name} · Planner` : 'Planner';
+  document.title = P ? `${dirty() ? '● ' : ''}${name} · Preview Studio` : 'Preview Studio';
   if (P) paintTabs();
 }
 setInterval(paintTitle, 800);

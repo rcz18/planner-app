@@ -1,7 +1,7 @@
 {
-  "name": "Planner",
-  "short_name": "Planner",
-  "description": "Video editing planner: open a project, preview the plan, edit its timeline, send it to Claude.",
+  "name": "Preview Studio",
+  "short_name": "Preview Studio",
+  "description": "Preview Studio: video editing preview and planner: open a project, preview the plan, edit its timeline, send it to Claude.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

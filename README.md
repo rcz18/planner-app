@@ -1,6 +1,6 @@
-# Planner
+# Preview Studio
 
-A small video-editing planner app (Windows + Mac, installs from Chrome).
+Preview Studio (formerly Planner): a small video-editing preview and planner app (Windows + Mac, installs from Chrome).
 
 - **Open / Save / Save As** `.planner` project files (they stay on your own drive).
 - **Preview** the plan live over the video, with text, animations and camera moves.
