@@ -104,7 +104,7 @@ export function createPreview(host, project, src, opts) {
     if (e.broll) { const b = brollNow(e), vb = document.createElement('video'); vb.className = 'brollV'; vb.muted = true; vb.playsInline = true; vb.preload = 'auto';
       vb.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:' + (b.fit || 'cover') + ';display:block;pointer-events:none' + (b.css ? ';' + b.css : '');
       d.prepend(vb); const r = { e, d, vb, b }; brolls.push(r);
-      if (b.file && opts.resolve) Promise.resolve(opts.resolve(b.file)).then(u => { if (u && !dead) { vb.src = u; vb.addEventListener('loadeddata', () => syncBroll(lt === undefined ? 0 : lt), { once: true }); } }).catch(() => {}); }
+      if (b.file && opts.resolve) Promise.resolve(opts.resolve(b.file, b)).then(u => { if (u && !dead) { vb.src = u; vb.addEventListener('loadeddata', () => syncBroll(lt === undefined ? 0 : lt), { once: true }); } }).catch(() => {}); }
     if (e.three) { const cv = document.createElement('canvas'); cv.className = 'c3d'; cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none'; d.appendChild(cv); const r = { e, d, cv, inst: null }; threes.push(r); r.ready = start3(r); }
     const tr = /translate:\s*(-?[\d.]+)cqw\s+(-?[\d.]+)cqw/.exec(e.pos || ''), sc = /(?:^|;)\s*scale:\s*([\d.]+)/.exec(e.pos || '');
     base[e._k] = { x: tr ? +tr[1] : 0, y: tr ? +tr[2] : 0, s: sc ? +sc[1] : 1 }; };

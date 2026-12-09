@@ -1,11 +1,11 @@
-import { createPreview, frameAR } from './engine.js?v=17.21';
-import { createTimeline, fmtTC } from './timeline.js?v=17.21';
-import { attachTools, wireMic } from './tools.js?v=17.21';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.21';
-import { wireRefs, refsText } from './refs.js?v=17.21';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.21';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.21';
-import { openProgress, sound, kindName } from './progress.js?v=17.21';
+import { createPreview, frameAR } from './engine.js?v=17.22';
+import { createTimeline, fmtTC } from './timeline.js?v=17.22';
+import { attachTools, wireMic } from './tools.js?v=17.22';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.22';
+import { wireRefs, refsText } from './refs.js?v=17.22';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.22';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.22';
+import { openProgress, sound, kindName } from './progress.js?v=17.22';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -182,7 +182,7 @@ async function switchSeq(id) {
   tl && tl.destroy(); tools && tools.destroy(); tl = tools = null;
   S = seq; P.current = id;
   if (S.mirror) deriveMirror(S); else if (!(S.id in last)) last[S.id] = snap(S);
-  $('#reviseBtn').disabled = $('#approveBtn').disabled = !!S.mirror; $('.side').classList.toggle('ro', !!S.mirror); paintApprove();
+  $('#reviseBtn').disabled = $('#approveBtn').disabled = !!S.mirror; $('.side').classList.toggle('ro', !!S.mirror); paintApprove(); if (!stockMap) loadStockMap(); else paintStock();
   $('#projTitle').textContent = `${P.name || ''}${P.sequences.length > 1 ? ' · ' + (S.name || S.id.toUpperCase()) : ''}`;
   $('#projBadge').textContent = S.badge || S.version || ''; $('#projBadge').hidden = !(S.badge || S.version); paintPrev();
   $('#sendMsg').textContent = '';
@@ -369,6 +369,7 @@ async function helperLocate() {
   const key = fh.name + '|' + P.id; if (key !== locKey) { locKey = key; locState = 'finding'; paintHelper(); }
   try { const r = await hfetch('/locate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file: fh.name, project: P.id }) });
     const j = await r.json(); if (key !== locKey) return; locState = j.state || null; helper.found = j.file || null; helper.roots = j.roots || helper.roots;
+    if (locState === 'found' && !stockMap) loadStockMap().then(() => { if (S && stockState(S).ready) remount(); });
   } catch (e) { locState = null; }
   paintHelper();
   if (locState === 'finding') locT = setTimeout(helperLocate, 3000);
@@ -768,7 +769,7 @@ function brollList(s) { const L = (s.review || {}).layers || {}, del = new Set(L
   return out; }
 function brollText(s) { const list = brollList(s); if (!list.length) return '';
   return `\nB-ROLL TO DOWNLOAD AND PLACE (${list.length}, required, do not skip): for each one, get the LICENSED full file with NO clicks from Renz (never ask him to press Download, approve a save box or move a file): never download a second copy of a clip that already exists (reuse it, Renz's PC is short on space). First look in the project's Downloads folder (and the client's other project folders), then in C:\\Users\\renza\\Downloads (where Claude's Chrome downloads land; match the Envato item by its title words or the item id in the request) and MOVE it into the project's Downloads folder yourself; only if it is in neither place, license and download it with a signed-in browser if you have one, else stop and list the missing item ids, then place it with a Claude Apply job as its own clip on its own video track (never baked into the graphics render), starting at the sequence time below with that source in-point, framed like the plan (pos / crop / object-position / grayscale as given, Crop effect for split panels, Black & White or Lumetri saturation 0 for grayscale). Then probe the sequence and confirm every one is there. If a stock clip is missing (not on the PC and no browser to get it), do NOT stop the export: render and place everything else, leave that slot as plain A-roll, read Downloads/_stock_map.json for clips Renz already has, and end with the list of missing item ids (state \"done\" with the list, \"error\" only if nothing could be placed). Never report a missing clip as placed.\n` +
-    list.map((x, n) => `${n + 1}. ${x.k} “${x.name}” (${x.src}${x.url ? ' ' + x.url : ''}) · tab ${x.tin.toFixed(3)}–${x.tout.toFixed(3)} s = sequence ${x.seqIn.toFixed(3)}–${x.seqOut.toFixed(3)} s · source in ${x.at.toFixed(2)} s · pos ${x.pos}${x.css ? ' · ' + x.css : ''}${x.bg ? ' · Background (behind the presenter)' : ''}${x.move ? ' · your move ' + JSON.stringify(x.move) : ''}${x.slip ? ' · your slip ' + x.slip + ' s' : ''}`).join('\n'); }
+    list.map((x, n) => `${n + 1}. ${x.k} “${x.name}” (${x.src}${x.url ? ' ' + x.url : ''})${stockEntry(x) ? ' · ORIGINAL ALREADY IN THE PROJECT (Approve Stock): ' + stockEntry(x).file + ', use this file, do not download it again' : ''} · tab ${x.tin.toFixed(3)}–${x.tout.toFixed(3)} s = sequence ${x.seqIn.toFixed(3)}–${x.seqOut.toFixed(3)} s · source in ${x.at.toFixed(2)} s · pos ${x.pos}${x.css ? ' · ' + x.css : ''}${x.bg ? ' · Background (behind the presenter)' : ''}${x.move ? ' · your move ' + JSON.stringify(x.move) : ''}${x.slip ? ' · your slip ' + x.slip + ' s' : ''}`).join('\n'); }
 function muteText(s) { const L = (s.review || {}).layers, off = []; (orig[s.id] || []).forEach(b => b.els.forEach((e, i) => { const k = b.id + ':' + i, m = L && (L.mute || []).includes(k); if (m ? !e.off : e.off) off.push(k); }));
   return off.length ? ` Muted layers (switched off, do not render them): ${off.join(', ')}.` : ''; }
 /* ---------- edits: count, undo / redo (Ctrl+Z / Ctrl+Y) ---------- */
@@ -818,7 +819,7 @@ function restore(str) {
   const o = JSON.parse(str), lay0 = JSON.stringify(S.review.layers || null);
   Object.keys(S.timeline).forEach(k => delete S.timeline[k]); Object.assign(S.timeline, o.timeline);
   Object.keys(S.review).forEach(k => delete S.review[k]); Object.assign(S.review, o.review);
-  last[S.id] = str; refs && refs.refresh(); if (JSON.stringify(S.review.layers || null) !== lay0) remount(); else { tl && tl.sync && tl.sync(); tools && tools.sync && tools.sync(); } paintBeats(); paintApprove(); paintTitle();
+  last[S.id] = str; refs && refs.refresh(); if (JSON.stringify(S.review.layers || null) !== lay0) remount(); else { tl && tl.sync && tl.sync(); tools && tools.sync && tools.sync(); } paintBeats(); paintApprove(); paintStock(); paintTitle();
 }
 function undo() { if (!S || S.mirror) return; checkpoint(true); const h = hist[S.id] || []; if (!h.length) { status('Nothing to undo'); return; }
   (redo[S.id] ||= []).push(last[S.id]); restore(h.pop()); status('Undo ✓'); }
@@ -869,6 +870,61 @@ function deriveMirror(F) {
 function paintApprove() { const b = $('#approveBtn'); if (!b || !S) return; const on = !!S.review.approved; b.classList.toggle('on', on); b.textContent = on ? '✓ Approved' : '✓ Approve'; }
 $('#approveBtn').onclick = () => { if (!S || S.mirror) return; S.review.approved = !S.review.approved; paintApprove(); changedNow(); status(S.review.approved ? `${seqName()} approved ✓ (Save to keep it)` : `${seqName()} not approved`); };
 
+/* ---------- v17.22 Approve Stock Footage: the helper downloads the ORIGINAL of every stock clip this part uses into the project's
+   Downloads folder (reuses what is there, never twice; clips this part dropped go to Downloads/_unused). The preview then plays
+   the originals (Downloads/_stock_map.json: item id → file). Nothing is put in Premiere until Export. ---------- */
+let stockMap = null, stockPoll = null;
+const stockIdOf = (url, file) => { const u = String(url || '').replace(/\/+$/, '');
+  let m = /elements\.envato\.com\/(?:[^?#]*\/)?[^/?#]+-([A-Z0-9]{6,8})(?:[/?#]|$)/.exec(u + '/'); if (m) return 'envato:' + m[1];
+  m = /motionarray\.com\/.*?-(\d{5,})/.exec(u); if (m) return 'ma:' + m[1]; return ''; };
+const stockEntry = b => { if (!b || !stockMap) return null; const id = stockIdOf(b.url); const e = id && stockMap.items && stockMap.items[id]; return e && !e.unused && e.play ? e : null; };
+async function loadStockMap() {
+  stockMap = null; if (!P) return;
+  if (fh && helper && helper.stock) { try { const r = await hfetch(`/stockmap?file=${encodeURIComponent(fh.name)}&project=${encodeURIComponent(P.id)}`); if (r.ok) stockMap = (await r.json()).map; } catch (e) {} }
+  if (!stockMap) { try { const dir = await kvGet('folder:' + P.id); if (dir && (await dir.queryPermission({ mode: 'read' })) === 'granted') { const f = await fileFromFolder(dir, 'Downloads/_stock_map.json'); if (f) stockMap = JSON.parse(await f.text()); } } catch (e) {} }
+  paintStock();
+}
+async function stockSrc(e) {   // the original (or its playback copy) for a clip that has been downloaded
+  const k = 'stock:' + e.play; if (mediaCache.has(k)) return mediaCache.get(k);
+  let u = ''; try { const dir = await kvGet('folder:' + P.id); if (dir && (await dir.queryPermission({ mode: 'read' })) === 'granted') { const f = await fileFromFolder(dir, e.play); if (f && f.size) u = URL.createObjectURL(f); } } catch (err) {}
+  if (!u && fh && helper && helper.mediaToken) u = `${HELPER}/media?file=${encodeURIComponent(fh.name)}&project=${encodeURIComponent(P.id)}&p=${encodeURIComponent(e.play)}&t=${helper.mediaToken}`;
+  if (u) mediaCache.set(k, u); return u;
+}
+function stockState(s) { const list = s && !s.mirror ? brollList(s) : [], n = list.length, ready = list.filter(x => stockEntry(x)).length; return { list, n, ready }; }
+function paintStock(job) {
+  const b = $('#stockBtn'); if (!b) return; if (!S) { b.hidden = true; return; }
+  const { n, ready } = stockState(S); b.hidden = !n && !S.mirror; b.disabled = !!S.mirror || !n;
+  const run = job && job.seq === seqName() && (job.state === 'running' || job.state === 'queued');
+  b.classList.toggle('on', !!n && ready === n && !run); b.classList.toggle('busy', !!run);
+  b.textContent = run ? `⏳ Stock ${Math.min((job.i || 0) + 1, job.n || n)}/${job.n || n}` : n && ready === n ? `✓ Stock ${ready}/${n}` : `⬇ Approve Stock${n ? ` (${n})` : ''}`;
+  b.title = S.mirror ? 'Approve the stock in each P tab' : n ? `Download the original of the ${n} stock clip${n > 1 ? 's' : ''} in ${seqName()} into the project's Downloads folder and play them here. ${ready}/${n} ready.` : 'This part has no stock clips';
+}
+$('#stockBtn').onclick = async () => {
+  if (!S || S.mirror) return; const { list, n } = stockState(S); if (!n) return status('This part has no stock clips');
+  if (!helper) await helperPing();
+  if (!(helper && helper.stock)) return status('Approve Stock needs the Planner Helper 1.5+. Run the helper setup again (copy it from the ⚙ helper button).');
+  if (!fh) return status('Save the project file first');
+  const seq = seqName();
+  try { const r = await hfetch('/stock', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file: fh.name, project: P.id, seq, frame: P.frame || null, projectName: [P.client, P.name].filter(Boolean).join(' · '), items: list.map(x => ({ k: x.k, src: x.src, url: x.url, name: x.name, file: x.file })) }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status);
+    status(`${seq}: getting the original of ${n} stock clip${n > 1 ? 's' : ''}…`); paintStock(j.job); watchStock(j.job.id, seq);
+  } catch (e) { status('Approve Stock: ' + (e.message || e)); }
+};
+function watchStock(id, seq) {
+  clearTimeout(stockPoll);
+  const tick = async () => { let snap; try { snap = await (await hfetch('/stock')).json(); } catch (e) { stockPoll = setTimeout(tick, 3000); return; }
+    const all = [snap.job, ...(snap.queue || []), ...(snap.history || [])].filter(Boolean), j = all.find(x => x.id === id);
+    if (!j) return paintStock();
+    if (j.state === 'running' || j.state === 'queued') { if (S && seqName() === seq) paintStock(j); status(`${seq} stock: ${j.step || '…'}`); stockPoll = setTimeout(tick, 1500); return; }
+    await loadStockMap(); [...mediaCache.keys()].forEach(k => { if (k.startsWith('stock:')) { const u = mediaCache.get(k); if (u.startsWith('blob:')) URL.revokeObjectURL(u); mediaCache.delete(k); } });
+    if (S && seqName() === seq) remount();
+    const un = (j.unused || []).length ? ` · moved to Downloads/_unused: ${j.unused.join(', ')}` : '';
+    const msg = j.state === 'done' ? `${seq}: ${j.ok}/${j.n} stock originals ready in Downloads ✓ the preview plays them now${un}` : `${seq} stock: ${j.step}${un}`;
+    status(msg); $('#sendMsg').innerHTML = esc(msg); paintStock(); };
+  stockPoll = setTimeout(tick, 800);
+}
+
 /* ---------- your photos / videos as suggestions ---------- */
 const MEDIA_TYPES = [{ description: 'Photo or video', accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.gif'], 'video/*': ['.mp4', '.mov', '.m4v', '.webm'] } }];
 const mediaCache = new Map();
@@ -890,7 +946,8 @@ async function addMedia(t) {
   return m;
 }
 /* v17.17: B-roll files (and their thumbnails) live in the project folder, e.g. "Planner App/broll/P2 gym 01.mp4" */
-const brollSrc = f => f ? (/^(data:|blob:|https?:)/.test(f) ? f : mediaSrc({ id: f, file: f })) : '';
+const brollSrc = (f, b) => { const st = stockEntry(b); if (st) return stockSrc(st).then(u => u || brollSrc(f));   // v17.22: the approved original
+  return f ? (/^(data:|blob:|https?:)/.test(f) ? f : mediaSrc({ id: f, file: f })) : ''; };
 const speakerName = () => (S && S.speaker) || P.speaker || (/impact/i.test((P.name || '') + ' ' + (P.client || '')) ? 'Richard' : 'the speaker');
 async function mediaSrc(m) { const key = m.file || m.id; if (m.data) return m.data; if (mediaCache.has(key)) return mediaCache.get(key); if (mediaCache.has(m.id)) return mediaCache.get(m.id);
   const baseId = String(m.id).replace(/^p\d+/, ''); if (mediaCache.has(baseId)) return mediaCache.get(baseId);

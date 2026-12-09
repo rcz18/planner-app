@@ -5,7 +5,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), fsp = fs.promises, path = require('path'), os = require('os'), { spawn, spawnSync } = require('child_process');
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const DIR = __dirname;
 const CFG_FILE = path.join(DIR, 'config.json');
 let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8').replace(/^\uFEFF/, '')); } catch (e) {}
@@ -21,8 +21,9 @@ function autoRoots() {
   try { for (const d of fs.readdirSync(path.join(home, 'Library', 'CloudStorage'))) if (/^GoogleDrive/i.test(d)) out.push(path.join(home, 'Library', 'CloudStorage', d, 'My Drive', 'Video Production')); } catch (e) {}
   return out;
 }
-const ROOTS = [...new Set([ROOT].concat(cfg.roots || [], autoRoots()).map(r => path.resolve(String(r))))].filter(existingDir);
-const inRoots = p => ROOTS.some(r => { const rel = path.relative(r, p); return rel && !rel.startsWith('..') && !path.isAbsolute(rel); });
+/* 1.4.1: roots are checked every time (not only at start-up), so a Google Drive letter (J:) that mounts after the helper started still counts */
+const roots = () => [...new Set([ROOT].concat(cfg.roots || [], autoRoots()).map(r => path.resolve(String(r))))].filter(existingDir);
+const inRoots = p => roots().some(r => { const rel = path.relative(r, p); return rel && !rel.startsWith('..') && !path.isAbsolute(rel); });
 const ORIGINS = ['https://rcz18.github.io'].concat(cfg.origins || []);
 if (process.platform !== 'win32') {
   const extra = [cfg.claude && path.dirname(cfg.claude), path.dirname(process.execPath), path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].filter(Boolean);
@@ -49,7 +50,7 @@ const saveKnown = () => { try { fs.writeFileSync(KNOWN_FILE, JSON.stringify(Obje
 const locating = new Map();   // "name|id" → { state: 'finding'|'found'|'missing', path, promise, since }
 function locate(name, id) {   // starts (or joins) a background search; never throws
   const key = name + '|' + id, cur = locating.get(key);
-  if (cur && (cur.state === 'finding' || cur.state === 'found' || Date.now() - cur.since < 60000)) return cur;
+  if (cur && (cur.state === 'finding' || cur.state === 'found' || Date.now() - cur.since < 10000)) return cur;
   const st = { state: 'finding', path: null, since: Date.now() };
   st.promise = findPlanner(name, id).then(p => { st.state = p ? 'found' : 'missing'; st.path = p; st.since = Date.now(); return p; }, e => { st.state = 'missing'; st.error = e.message; return null; });
   locating.set(key, st); return st;
@@ -68,7 +69,7 @@ async function findPlanner(name, id) {
       if (found.length) { for (const f of found) if (await matches(f, id)) return; }   // stop as soon as the right file turns up
     }
   }
-  for (const r of ROOTS) {
+  for (const r of roots()) {
     log('searching for', name, 'in', r);
     await walk(r, 0);
     log('search done', name, 'in', r, found.length, 'found', Math.round((Date.now() - t0) / 1000) + 's');
@@ -134,7 +135,7 @@ async function enqueue({ file, project, command, request, model, effort }) {
   if (!findClaude()) throw Object.assign(new Error('Claude Code is not installed on this computer. Run the Planner Helper setup again.'), { code: 412 });
   const loc = locate(file, project);
   const pf = loc.state === 'found' ? loc.path : await Promise.race([loc.promise, new Promise(r => setTimeout(() => r(undefined), 15000))]);
-  if (pf === null) throw Object.assign(new Error(`Could not find "${file}" in ${ROOTS.join(' or ')}. Move it into one of those folders, or run the Planner Helper setup again and pick its folder.`), { code: 404 });
+  if (pf === null) throw Object.assign(new Error(`Could not find "${file}" in ${roots().join(' or ')}. Move it into one of those folders, or run the Planner Helper setup again and pick its folder.`), { code: 404 });
   const rq = request && typeof request === 'object' ? request : null;
   const jm = pickModel(model || (rq && rq.model)), je = pickEffort(effort || (rq && rq.effort));
   const same = queue.find(q => (pf ? q.file === pf : q.name === file) && q.command === command);
@@ -153,7 +154,7 @@ function next() {
     waitingFile = true; head.step = 'Finding the project file…';
     head.ready.then(p => { waitingFile = false;
       if (p) { head.file = p; head.step = 'Waiting in line'; }
-      else { queue.splice(queue.indexOf(head), 1); head.state = 'error'; head.step = `Could not find "${head.name}" in ${ROOTS.join(' or ')}`; finish(head); return; }
+      else { queue.splice(queue.indexOf(head), 1); head.state = 'error'; head.step = `Could not find "${head.name}" in ${roots().join(' or ')}`; finish(head); return; }
       setImmediate(next); });
     return;
   }
@@ -208,6 +209,76 @@ function cancel(id) {
   if (job && job.id === +id && child) { job.state = 'cancelled'; job.step = 'Stopped'; killChild(); return true; }
   return false;
 }
+/* ---------- 1.5.0: Approve Stock Footage. Downloads the ORIGINAL of each stock clip a part uses into <project>/Downloads
+   (stock_dl.py beside this file: reuses what is there, never downloads twice, old picks go to Downloads/_unused).
+   One stock job at a time; it runs beside Claude jobs (it does not use Claude). ---------- */
+const STOCK_PY = path.join(DIR, 'stock_dl.py');
+const stockQ = [], stockHist = []; let stockJob = null, stockSeq = 0;
+const stockPub = j => j && { id: j.id, seq: j.seq, project: j.project, state: j.state, step: j.step, i: j.i, n: j.n, items: j.items, ok: j.ok, unused: j.unused, error: j.error, queuedAt: j.queuedAt, ended: j.ended };
+function pythonExe() { return cfg.python || (process.platform === 'win32' ? 'python' : 'python3'); }
+async function enqueueStock(b) {
+  if (!/\.planner$/i.test(b.file || '') || /[\\/]/.test(b.file)) throw Object.assign(new Error('Bad project file name.'), { code: 400 });
+  const items = (Array.isArray(b.items) ? b.items : []).slice(0, 60).map(x => ({ k: String(x.k || '').slice(0, 40), src: String(x.src || '').slice(0, 40), url: String(x.url || '').slice(0, 400), name: String(x.name || '').slice(0, 200), file: String(x.file || '').slice(0, 400) }));
+  if (!items.length) throw Object.assign(new Error('This part has no stock clips.'), { code: 400 });
+  if (!fs.existsSync(STOCK_PY)) throw Object.assign(new Error('stock_dl.py is missing beside helper.js. Run the Planner Helper setup again.'), { code: 412 });
+  const loc = locate(b.file, b.project);
+  const pf = loc.state === 'found' ? loc.path : await Promise.race([loc.promise, new Promise(r => setTimeout(() => r(undefined), 15000))]);
+  if (!pf) throw Object.assign(new Error(`Could not find "${b.file}" yet. Try again in a moment.`), { code: 404 });
+  const seqName = String(b.seq || '').slice(0, 20);
+  const same = stockQ.find(q => q.file === pf && q.seq === seqName); if (same) { same.items = items; same.n = items.length; return stockPub(same); }
+  const j = { id: ++stockSeq, file: pf, root: projectRoot(pf), project: String(b.project || '').slice(0, 80), seq: seqName, projectName: String(b.projectName || '').slice(0, 80),
+    frame: { w: +(b.frame && b.frame.w) || 1920, h: +(b.frame && b.frame.h) || 1080 }, items, n: items.length, i: 0, state: 'queued', step: 'Waiting in line', queuedAt: new Date().toISOString() };
+  stockQ.push(j); log('stock queued', j.id, j.seq, items.length + ' clips'); setImmediate(nextStock); return stockPub(j);
+}
+function nextStock() {
+  if (stockJob || !stockQ.length) return;
+  const j = stockJob = stockQ.shift(); j.state = 'running'; j.step = 'Starting…';
+  const jf = path.join(os.tmpdir(), `planner-stock-${process.pid}-${j.id}.json`);
+  fs.writeFileSync(jf, JSON.stringify({ root: j.root, project: j.project, seq: j.seq, frame: j.frame, projectName: j.projectName, items: j.items }));
+  let ch; try { ch = spawn(pythonExe(), ['-u', STOCK_PY, jf], { cwd: DIR, windowsHide: true }); }
+  catch (e) { j.state = 'error'; j.error = j.step = 'Could not start Python: ' + e.message; return endStock(j, jf); }
+  let buf = '', err = '';
+  ch.stdout.on('data', d => { buf += d; let k;
+    while ((k = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, k).trim(); buf = buf.slice(k + 1); if (!line) continue;
+      let ev; try { ev = JSON.parse(line); } catch (e) { continue; }
+      if (ev.type === 'progress') { j.step = ev.step; if (Number.isInteger(ev.i)) j.i = ev.i; }
+      else if (ev.type === 'done') { j.ok = ev.ok; j.unused = ev.unused; j.results = ev.results; }
+      else if (ev.type === 'error') j.error = ev.error; } });
+  ch.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-4000); });
+  ch.on('error', e => { j.error = 'Could not start Python: ' + e.message; });
+  ch.on('close', code => {
+    if (j.results) { j.items = j.results; j.state = j.ok === j.n ? 'done' : j.ok ? 'partial' : 'error';
+      j.step = j.ok === j.n ? `${j.ok}/${j.n} originals ready` : `${j.ok}/${j.n} ready · ` + j.results.filter(r => !r.ok).map(r => r.name + ': ' + r.error).join(' · ').slice(0, 300); }
+    else { j.state = 'error'; j.step = (j.error || err.trim().split('\n').pop() || 'Stock download stopped (code ' + code + ')').slice(0, 300); }
+    endStock(j, jf); });
+}
+function endStock(j, jf) { try { fs.unlinkSync(jf); } catch (e) {} j.ended = new Date().toISOString(); stockHist.unshift(j); if (stockHist.length > 20) stockHist.pop(); log('stock', j.id, j.seq, j.state, j.step); stockJob = null; setImmediate(nextStock); }
+/* the Studio plays the originals from <project>/Downloads through the helper (the folder linked in the app may not include Downloads) */
+const MEDIA_TOKEN = require('crypto').randomBytes(16).toString('hex');
+const MEDIA_TYPES = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska' };
+async function rootFor(file, project) {
+  if (!/\.planner$/i.test(file || '') || /[\\/]/.test(file)) return null;
+  const st = locate(file, project || '');
+  const pf = st.state === 'found' ? st.path : await Promise.race([st.promise, new Promise(r => setTimeout(() => r(null), 15000))]);
+  return pf ? projectRoot(pf) : null;
+}
+async function serveMedia(req, res, url) {
+  const no = c => { res.writeHead(c); res.end(); };
+  if (url.searchParams.get('t') !== MEDIA_TOKEN) return no(403);
+  const root = await rootFor(url.searchParams.get('file'), url.searchParams.get('project')); if (!root) return no(404);
+  const dl = path.join(root, 'Downloads'), f = path.resolve(root, String(url.searchParams.get('p') || ''));
+  const relD = path.relative(dl, f); if (!relD || relD.startsWith('..') || path.isAbsolute(relD) || !MEDIA_TYPES[path.extname(f).toLowerCase()]) return no(403);
+  let st; try { st = await fsp.stat(f); } catch (e) { return no(404); }
+  const type = MEDIA_TYPES[path.extname(f).toLowerCase()], m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+  if (m) { let a = m[1] ? +m[1] : st.size - +m[2], b = m[1] && m[2] ? +m[2] : st.size - 1; a = Math.max(0, a); b = Math.min(b, st.size - 1);
+    if (a > b) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+    res.writeHead(206, { 'Content-Type': type, 'Content-Length': b - a + 1, 'Content-Range': `bytes ${a}-${b}/${st.size}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
+    return fs.createReadStream(f, { start: a, end: b }).on('error', () => res.destroy()).pipe(res); }
+  res.writeHead(200, { 'Content-Type': type, 'Content-Length': st.size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' });
+  fs.createReadStream(f).on('error', () => res.destroy()).pipe(res);
+}
+function stockSnapshot() { return { job: stockPub(stockJob), queue: stockQ.map(stockPub), history: stockHist.slice(0, 10).map(stockPub), helper: VERSION }; }
+
 function killChild() { if (!child) return; if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }); else child.kill('SIGTERM'); }
 
 /* ---------- http ---------- */
@@ -226,11 +297,19 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && url.pathname === '/status') {
       const claude = findClaude();
-      return reply(res, origin, 200, { ok: true, helper: VERSION, claude: !!claude, root: ROOT, roots: ROOTS, locate: true, busy: !!child, queued: queue.length, queue: true, platform: process.platform,
+      return reply(res, origin, 200, { ok: true, helper: VERSION, claude: !!claude, root: ROOT, roots: roots(), locate: true, stock: fs.existsSync(STOCK_PY), mediaToken: origin ? MEDIA_TOKEN : undefined, busy: !!child, queued: queue.length, queue: true, platform: process.platform,
         loggedIn: (fs.existsSync(path.join(os.homedir(), '.claude', '.credentials.json')) || process.platform === 'darwin') ? true : null });
     }
     if (req.method === 'GET' && url.pathname === '/job') return reply(res, origin, 200, snapshot());
     if (req.method === 'GET' && url.pathname === '/queue') return reply(res, origin, 200, snapshot());
+    if (req.method === 'GET' && url.pathname === '/stock') return reply(res, origin, 200, stockSnapshot());
+    if (req.method === 'GET' && url.pathname === '/media') return serveMedia(req, res, url);   // <video src>: no Origin header, so it carries the token from /status
+    if (req.method === 'GET' && url.pathname === '/stockmap' && origin) {
+      const root = await rootFor(url.searchParams.get('file'), url.searchParams.get('project'));
+      if (!root) return reply(res, origin, 404, { error: 'Project not found yet' });
+      let map = { version: 1, items: {}, parts: {} }; try { map = JSON.parse(await fsp.readFile(path.join(root, 'Downloads', '_stock_map.json'), 'utf8')); } catch (e) {}
+      return reply(res, origin, 200, { ok: true, map });
+    }
     if (!origin) return reply(res, null, 403, { error: 'Only the Planner app can do that' });
     if (req.method === 'POST' && url.pathname === '/run') {
       let body = ''; for await (const c of req) { body += c; if (body.length > 400000) break; }
@@ -242,7 +321,11 @@ const server = http.createServer(async (req, res) => {
       const { file, project } = JSON.parse(body || '{}');
       if (!/\.planner$/i.test(file || '') || /[\\/]/.test(file)) return reply(res, origin, 400, { error: 'Bad project file name.' });
       const st = locate(file, project);
-      return reply(res, origin, 200, { ok: true, state: st.state, file: st.path, folder: st.path ? projectRoot(st.path) : null, roots: ROOTS });
+      return reply(res, origin, 200, { ok: true, state: st.state, file: st.path, folder: st.path ? projectRoot(st.path) : null, roots: roots() });
+    }
+    if (req.method === 'POST' && url.pathname === '/stock') {
+      let body = ''; for await (const c of req) { body += c; if (body.length > 200000) break; }
+      return reply(res, origin, 200, { ok: true, job: await enqueueStock(JSON.parse(body || '{}')) });
     }
     if (req.method === 'POST' && url.pathname === '/cancel') {
       let body = ''; for await (const c of req) { body += c; if (body.length > 1000) break; }
@@ -255,6 +338,15 @@ const server = http.createServer(async (req, res) => {
     reply(res, origin, 404, { error: 'Not found' });
   } catch (e) { reply(res, origin, e.code && e.code >= 400 && e.code < 600 ? e.code : 500, { error: e.message }); }
 });
+/* 1.4.1: when helper.js is updated, restart by itself (when nothing is running), so updates need no manual restart */
+const SELF = __filename; let selfT = 0; try { selfT = fs.statSync(SELF).mtimeMs; } catch (e) {}
+setInterval(() => {
+  let t = 0; try { t = fs.statSync(SELF).mtimeMs; } catch (e) { return; }
+  if (!t || t === selfT || child || queue.length) return;
+  log('helper.js updated, restarting');
+  server.close(() => { try { spawn(process.execPath, [SELF], { cwd: DIR, detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch (e) { log('restart failed', e.message); } process.exit(0); });
+  setTimeout(() => process.exit(0), 5000).unref();
+}, 20000).unref();
 server.on('error', e => { log('server error', e.code || e.message); if (e.code === 'EADDRINUSE') process.exit(0); });
-server.listen(PORT, '127.0.0.1', () => log(`Planner Helper ${VERSION} on http://127.0.0.1:${PORT} · projects: ${ROOTS.join(' | ')} · claude: ${findClaude() || 'not found'}`));
+server.listen(PORT, '127.0.0.1', () => log(`Planner Helper ${VERSION} on http://127.0.0.1:${PORT} · projects: ${roots().join(' | ')} · claude: ${findClaude() || 'not found'}`));
 

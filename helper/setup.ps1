@@ -73,6 +73,7 @@ Ok "Claude Code: $claude"
 # --- 5. helper files + the planner skill for Claude Code ---
 $v = [DateTimeOffset]::Now.ToUnixTimeSeconds()
 Invoke-WebRequest "$base/helper.js?v=$v" -OutFile (Join-Path $dir 'helper.js') -UseBasicParsing
+Invoke-WebRequest "$base/stock_dl.py?v=$v" -OutFile (Join-Path $dir 'stock_dl.py') -UseBasicParsing   # Approve Stock Footage downloader (needs Python + playwright)
 $skillDir = Join-Path $env:USERPROFILE '.claude\skills\planner'
 New-Item -ItemType Directory -Force -Path $skillDir | Out-Null
 Invoke-WebRequest "$base/SKILL.md?v=$v" -OutFile (Join-Path $skillDir 'SKILL.md') -UseBasicParsing
