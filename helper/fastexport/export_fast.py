@@ -1,0 +1,502 @@
+"""Preview Studio FAST EXPORT: render one part (P1, P2, …) and put it in Premiere with no Claude.
+
+usage: python export_fast.py <project .planner> <part, e.g. P1> [--request-at <ISO>] [--chunks 6] [--no-place]
+
+What it does (prints JSON lines: progress / done / needs_claude / error):
+  1. size  : the Premiere sequence's size (read-only Claude Apply job), else the A-roll's, never smaller than the A-roll
+  2. camera: the Studio camera of every frame, read from the engine (seconds), turned into ONE adjustment layer with a
+             Transform effect (Scale / Position keyframes, only as many keys as the move needs) above the A-roll
+  3. layers: Graphics / Behind-speaker / Background layers rendered in Chrome at the sequence size, ONLY the frames where
+             they have something on screen (empty frames are copied as blank), all Chrome windows at once, smooth_glow
+  4. stock : the originals from Approve Stock (Downloads/_stock_map.json), never downloaded here
+  5. place : one Claude Apply job: removes this part's old layers, places adjustment layer, stock, layers (split at the
+             A-roll cuts), checks them, writes the result
+Anything it cannot do the same way as the Studio (a stock clip with a tint / grayscale / box / animation, blur or
+darkening or grayscale on the camera) is listed in `needs_claude`, so the helper can hand only that to Claude.
+"""
+import json, math, os, re, shutil, socket, subprocess, sys, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TOOLS_CANDIDATES = [Path(r'J:\My Drive\Video Production\_tools'), Path.home() / 'Google Drive' / 'My Drive' / 'Video Production' / '_tools']
+REPO_CANDIDATES = [Path.home() / 'planner-app-src' / 'repo']
+ADJ_ITEM = 'Claude Camera Adjustment'
+
+
+def say(**kw):
+    print(json.dumps(kw), flush=True)
+
+
+def prog(pct, step):
+    say(type='progress', pct=pct, step=step)
+
+
+# ------------------------------------------------------------------ small helpers
+def free_port(start):
+    p = start
+    while True:
+        with socket.socket() as s:
+            if s.connect_ex(('127.0.0.1', p)) != 0:
+                return p
+        p += 1
+
+
+def probe(f):
+    try:
+        r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,r_frame_rate',
+                            '-of', 'json', str(f)], capture_output=True, text=True, timeout=60)
+        s = json.loads(r.stdout)['streams'][0]
+        return int(s['width']), int(s['height'])
+    except Exception:
+        return 0, 0
+
+
+def project_root(planner):
+    d = planner.parent
+    return d.parent if d.name.lower() in ('planner app', 'projectfiles') else d
+
+
+def find_tools():
+    for t in TOOLS_CANDIDATES:
+        if (t / 'smooth_glow.py').is_file():
+            return t
+    raise RuntimeError('smooth_glow.py not found (Video Production/_tools)')
+
+
+def find_repo():
+    for r in REPO_CANDIDATES:
+        if (r / 'engine.js').is_file():
+            try:
+                subprocess.run(['git', '-C', str(r), 'pull', '-q'], capture_output=True, timeout=60)
+            except Exception:
+                pass
+            return r
+    r = REPO_CANDIDATES[0]
+    r.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['git', 'clone', '-q', '--depth', '1', 'https://github.com/rcz18/planner-app.git', str(r)], check=True)
+    return r
+
+
+def status(planner, P, seq, pct, step, state='working'):
+    for d in (planner.parent / 'Planner App', planner.parent):
+        f = d / 'planner-status.json'
+        if d.is_dir():
+            try:
+                st = json.loads(f.read_text(encoding='utf-8')) if f.exists() else {'jobs': []}
+            except Exception:
+                st = {'jobs': []}
+            jobs = [j for j in st.get('jobs', []) if not (j.get('project') == P.get('id') and str(j.get('seq')).lower() == seq.lower())]
+            j = {'project': P.get('id'), 'seq': seq, 'pct': pct, 'step': step, 'state': state}
+            if state in ('done', 'error'):
+                j['at'] = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime())
+            jobs.append(j)
+            f.write_text(json.dumps({'jobs': jobs}), encoding='utf-8')
+            return
+
+
+# ------------------------------------------------------------------ Claude Apply (Premiere) jobs
+def apply_job(root, name, jsx, wait=180):
+    a = root / 'Assets' / 'AI render' / '_apply'
+    a.mkdir(parents=True, exist_ok=True)
+    res = a / f'{name}.result.txt'
+    for f in (a / f'{name}.done.json', res):
+        try:
+            f.unlink()
+        except Exception:
+            pass
+    jsx = jsx.replace('__RESULT__', json.dumps(str(res).replace('\\', '/')))
+    (a / f'{name}.job.json').write_text(jsx, encoding='utf-8')
+    t0 = time.time()
+    while time.time() - t0 < wait:
+        if (a / f'{name}.done.json').exists():
+            time.sleep(0.5)
+            return res.read_text(encoding='utf-8') if res.exists() else ''
+        time.sleep(1)
+    return None
+
+
+JSX_LIB = r"""
+var BS=String.fromCharCode(92), TPS=254016000000;
+function norm(p){return String(p||'').split(BS).join('/').toLowerCase();}
+function tm(s){var t=new Time();t.ticks=String(Math.round(s*TPS));return t;}
+function findSeq(n){for(var i=0;i<app.project.sequences.numSequences;i++){if(String(app.project.sequences[i].name)===n)return app.project.sequences[i];}return null;}
+function findByPath(item,path){var w=norm(path);for(var i=0;i<item.children.numItems;i++){var c=item.children[i];if(c.type===ProjectItemType.BIN){var r=findByPath(c,path);if(r)return r;}else{try{if(norm(c.getMediaPath())===w)return c;}catch(e){}}}return null;}
+function findByName(item,name){for(var i=0;i<item.children.numItems;i++){var c=item.children[i];if(c.type===ProjectItemType.BIN){var r=findByName(c,name);if(r)return r;}else if(String(c.name)===name)return c;}return null;}
+function findBin(item,name){for(var i=0;i<item.children.numItems;i++){var c=item.children[i];if(c.type===ProjectItemType.BIN){if(c.name===name)return c;var r=findBin(c,name);if(r)return r;}}return null;}
+function out(S){var o=new File(__RESULT__);o.encoding='UTF-8';o.open('w');o.write(S.join('\n'));o.close();}
+"""
+
+
+def premiere_size(root, seq_name):
+    jsx = JSX_LIB + """(function(){var S=[];try{var s=findSeq(%s);if(!s){S.push('NOSEQ');}else{var st=s.getSettings();S.push('SIZE '+st.videoFrameWidth+' '+st.videoFrameHeight);}}catch(e){S.push('ERR '+e);}out(S);return {type:'ping'};})()""" % json.dumps(seq_name)
+    r = apply_job(root, 'fast_size', jsx, wait=45)
+    if r is None:
+        return None
+    m = re.search(r'SIZE (\d+) (\d+)', r)
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+# ------------------------------------------------------------------ the plan
+def layer_of(e):
+    return 'broll' if e.get('broll') else 'bgown' if e.get('ownLayer') else 'plate' if e.get('bg') else 'gfx'
+
+
+def prepare(P, s, rend, repo, LW):
+    rend.mkdir(parents=True, exist_ok=True)
+    shutil.copy(repo / 'engine.js', rend / 'engine.js')
+    for d in ('vendor', 'scenes3d'):
+        if (repo / d).is_dir():
+            shutil.copytree(repo / d, rend / d, dirs_exist_ok=True)
+    (rend / 'page.html').write_text(f"""<!doctype html><html><head><style>html,body{{margin:0;background:transparent}}#m{{width:{LW}px}}</style></head><body><div id="m"></div>
+<script type="module">
+import {{createPreview}} from './engine.js';
+const s=await (await fetch('seq.json')).json();
+window.pv=createPreview(document.getElementById('m'), s, '');
+try{{await pv.ready3d();}}catch(e){{console.log('3d',e)}} window.ready=true;
+</script></body></html>""", encoding='utf-8')
+    h = json.loads(json.dumps(s))
+    for k in ('history', 'ideas', 'review', 'timeline', 'suggest'):
+        h.pop(k, None)
+    h['media'] = {'video': '', 'cuts': (s.get('media') or {}).get('cuts')}
+    if P.get('frame'):
+        h['frame'] = P['frame']
+    for b in h.get('beats', []):
+        for e in b.get('els', []):
+            if e.get('broll'):
+                e['broll']['thumb'] = ''
+                e['broll']['file'] = ''
+                for a in e['broll'].get('alts') or []:
+                    a['thumb'] = ''
+    (rend / 'seq.json').write_text(json.dumps(h), encoding='utf-8')
+
+
+def active_frames(s, group, N, fps):
+    fr = set()
+    for b in s.get('beats', []):
+        for e in b.get('els', []):
+            if e.get('off') or layer_of(e) != group:
+                continue
+            a = max(0, int(math.floor(float(e.get('in', 0)) * fps)) - 1)
+            z = min(N - 1, int(math.ceil(float(e.get('out', 0)) * fps)) + 1)
+            fr.update(range(a, z + 1))
+    return sorted(fr)
+
+
+def broll_items(s):
+    L = ((s.get('review') or {}).get('layers') or {})
+    dele, mute, sw = set(L.get('deleted') or []), set(L.get('mute') or []), L.get('swap') or {}
+    out = []
+    for b in s.get('beats', []):
+        for i, e in enumerate(b.get('els', [])):
+            k = f"{b['id']}:{i}"
+            if not e.get('broll') or k in dele:
+                continue
+            if (not e.get('off')) if k in mute else e.get('off'):
+                continue
+            B = e['broll']
+            j = sw.get(k, B.get('_pick'))
+            x = dict(B, **B['alts'][j]) if isinstance(j, int) and j >= 0 and j < len(B.get('alts') or []) else B
+            out.append({'k': k, 'e': e, 'x': x})
+    return out
+
+
+def stock_id(url):
+    m = re.search(r'elements\.envato\.com/(?:[^?#]*/)?[^/?#]+-([A-Z0-9]{6,8})(?:[/?#]|$)', (url or '') + '/')
+    if m:
+        return 'envato:' + m.group(1)
+    m = re.search(r'motionarray\.com/.*?-(\d{5,})', url or '')
+    return 'ma:' + m.group(1) if m else ''
+
+
+# ------------------------------------------------------------------ camera -> adjustment layer keys
+def simplify(vals, tol):
+    """keep the fewest frames so straight lines between them stay within tol of every frame (per channel)."""
+    n = len(vals)
+    keep = {0, n - 1}
+
+    def rec(a, b):
+        if b - a < 2:
+            return
+        worst, wi = 0, -1
+        for i in range(a + 1, b):
+            f = (i - a) / (b - a)
+            d = max(abs(vals[a][c] + (vals[b][c] - vals[a][c]) * f - vals[i][c]) / tol[c] for c in range(len(tol)))
+            if d > worst:
+                worst, wi = d, i
+        if worst > 1:
+            keep.add(wi)
+            rec(a, wi)
+            rec(wi, b)
+    rec(0, n - 1)
+    return sorted(keep)
+
+
+def cam_keys(cam, LW, LH, W, H):
+    k = W / LW
+    ax, ay = LW / 2, LH / 2
+    vals = []
+    for c in cam:
+        s = c['s']
+        px = s * ax + (1 - s) * c['ox'] + c['x']
+        py = s * ay + (1 - s) * c['oy'] + c['y']
+        vals.append((s * 100, px * k / W, py * k / H))
+    idle = all(abs(v[0] - 100) < 0.01 and abs(v[1] - 0.5) < 1e-5 and abs(v[2] - 0.5) < 1e-5 for v in vals)
+    keep = simplify(vals, (0.03, 0.25 / W, 0.25 / H))
+    return idle, [[f, round(vals[f][0], 4), round(vals[f][1], 6), round(vals[f][2], 6)] for f in keep]
+
+
+# ------------------------------------------------------------------ main
+def main():
+    a = sys.argv[1:]
+    planner = Path(a[0]).resolve()
+    part = a[1]
+    req_at = a[a.index('--request-at') + 1] if '--request-at' in a else None
+    chunks = int(a[a.index('--chunks') + 1]) if '--chunks' in a else 6
+    no_place = '--no-place' in a
+    P = json.loads(planner.read_text(encoding='utf-8'))
+    s = next((x for x in P['sequences'] if str(x.get('name') or x['id']).lower() == part.lower() or str(x['id']).lower() == part.lower()), None)
+    if not s:
+        raise RuntimeError('No part ' + part)
+    if s.get('mirror'):
+        raise RuntimeError(part + ' is a mirror tab (FULL): export its parts instead')
+    seqn = s.get('name') or s['id'].upper()
+    root = project_root(planner)
+    place = s.get('place') or {}
+    pseq, at = place.get('sequence'), float(place.get('at') or 0)
+    if not pseq and not no_place:
+        raise RuntimeError(f'{seqn} has no Premiere sequence (place.sequence) yet')
+    fps = float(s.get('fps') or P.get('fps') or 30)
+    dur = float(s.get('duration'))
+    N = int(round(dur * fps))
+    t_start = time.time()
+    needs = []
+    status(planner, P, seqn, 5, 'Fast export: reading sizes')
+
+    # 1. size
+    vid = (s.get('media') or {}).get('video') or ''
+    aw, ah = probe(root / vid) if vid else (0, 0)
+    W, H = (0, 0)
+    if pseq and not no_place:
+        prog(4, 'Asking Premiere for the sequence size')
+        ps = premiere_size(root, pseq)
+        if ps is None:
+            raise RuntimeError('Premiere did not answer (open Premiere with the Claude Apply panel)')
+        if ps == (0, 0):
+            raise RuntimeError(f'Premiere has no sequence "{pseq}"')
+        W, H = ps
+    if aw * ah > W * H:
+        W, H = aw, ah
+    if not W:
+        fr = P.get('frame') or {}
+        W, H = int(fr.get('w') or 1920), int(fr.get('h') or 1080)
+    LW = 1920 if W >= H else 1080
+    LH = int(round(LW * H / W))
+    DSF = W / LW
+    if (P.get('frame') or {}).get('w') != W or (P.get('frame') or {}).get('h') != H:
+        P['frame'] = {'w': W, 'h': H}   # saved at the end: the project frame follows the sequence
+    prog(8, f'Size {W}x{H}, {N} frames at {fps:g} fps')
+
+    # 2. render folder
+    work = Path.home() / 'render_fast' / f"{P.get('id', 'project')}_{seqn}"
+    rend = work / 'rend'
+    if work.exists():
+        shutil.rmtree(work, ignore_errors=True)
+    prepare(P, s, rend, find_repo(), LW)
+    dst = (work / 'final') if no_place else (root / 'Assets' / 'AI render')
+    dst.mkdir(parents=True, exist_ok=True)
+
+    # 3. camera
+    prog(12, 'Reading the camera from the Studio engine')
+    status(planner, P, seqn, 12, 'Fast export: camera')
+    camf = work / 'cam.json'
+    subprocess.run([sys.executable, str(HERE / 'fx_cam.py'), str(rend), str(N), str(free_port(9300)), str(LW), str(LH), str(fps), str(camf)], check=True, capture_output=True, text=True)
+    cam = json.loads(camf.read_text())
+    idle, ckeys = cam_keys(cam, LW, LH, W, H)
+    if any(c['blur'] > 0.01 for c in cam):
+        needs.append('camera blur (add Gaussian Blur keys on the Claude camera adjustment layer)')
+    if any(c['scrim'] > 0.01 for c in cam):
+        needs.append('camera darkening / scrim (add a black layer with opacity keys above the adjustment layer)')
+    if any(c['gray'] for c in cam):
+        needs.append('grayscale on the camera (Black & White on the adjustment layer where the plan has it)')
+
+    # 4. layers
+    groups = {g: active_frames(s, g, N, fps) for g in ('gfx', 'plate', 'bgown')}
+    groups = {g: f for g, f in groups.items() if f}
+    if 'plate' in groups:
+        needs.append('behind-the-speaker layer (needs the roto cutout): not rendered here')
+        groups.pop('plate')
+    names = {'gfx': 'Graphics', 'plate': 'Behind Speaker', 'bgown': 'Background'}
+    prefix = re.split(r'\s+-\s+', P.get('name') or 'Project')[0].strip()
+    files = {}
+    if groups:
+        total = sum(len(f) for f in groups.values())
+        prog(18, f'Rendering {total} frames with something on screen ({", ".join(names[g] for g in groups)}), {N * len(groups) - total} empty frames skipped')
+        status(planner, P, seqn, 18, f'Fast export: rendering {total} frames')
+        procs, port = [], free_port(9400)
+        per = max(1, chunks)
+        for g, frs in groups.items():
+            outd = work / f'out_{g}'
+            k = max(1, min(per, len(frs)))
+            step = -(-len(frs) // k)
+            for i in range(0, len(frs), step):
+                part_frames = frs[i:i + step]
+                ff = work / f'frames_{g}_{i}.json'
+                ff.write_text(json.dumps(part_frames))
+                log = open(work / f'log_{g}_{i}.txt', 'w')
+                procs.append((g, part_frames, subprocess.Popen([sys.executable, str(HERE / 'fx_render.py'), str(rend), g, str(outd), str(ff), str(port), str(LW), str(LH), str(DSF), str(fps)], stdout=log, stderr=subprocess.STDOUT)))
+                port = free_port(port + 1)
+        while any(p.poll() is None for _, _, p in procs):
+            done = sum(len(list((work / f'out_{g}').glob('g_*.png'))) for g in groups if (work / f'out_{g}').exists())
+            prog(18 + int(50 * done / max(1, total)), f'Rendered {done}/{total} frames')
+            time.sleep(3)
+        for g, frs in groups.items():
+            outd = work / f'out_{g}'
+            miss = [f for f in frs if not (outd / f'g_{f:04d}.png').exists()]
+            if miss:
+                raise RuntimeError(f'{names[g]}: {len(miss)} frames did not render (see {work})')
+            blank = outd / '_blank.png'
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c=black@0.0:s={W}x{H},format=rgba', '-frames:v', '1', str(blank)], check=True)
+            have = set(frs)
+            for f in range(N):
+                if f not in have:
+                    shutil.copy(blank, outd / f'g_{f:04d}.png')
+        prog(70, 'Smoothing glows (smooth_glow)')
+        status(planner, P, seqn, 70, 'Fast export: smooth_glow')
+        tools = find_tools()
+        sp = []
+        for g in groups:
+            final = dst / f'{prefix} {seqn} Claude - {names[g]}.mov'
+            files[g] = final
+            sp.append(subprocess.Popen([sys.executable, str(tools / 'smooth_glow.py'), 'gfx', str(work / f'out_{g}' / 'g_%04d.png'), str(final), f'{fps:g}'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
+        for p in sp:
+            o = p.communicate()[0]
+            if p.returncode:
+                raise RuntimeError('smooth_glow failed: ' + o[-400:])
+        for g, f in files.items():
+            w2, h2 = probe(f)
+            if (w2, h2) != (W, H):
+                raise RuntimeError(f'{f.name} is {w2}x{h2}, not {W}x{H}')
+
+    # 5. stock
+    M = {}
+    try:
+        M = json.loads((root / 'Downloads' / '_stock_map.json').read_text(encoding='utf-8'))
+    except Exception:
+        pass
+    stock = []
+    kpx = W / LW
+    TINT = re.compile(r'<div class="tint" style="background:\s*(#[0-9a-fA-F]{6,8})\s*;?"\s*>\s*</div>')
+    for it in broll_items(s):
+        e, x, k = it['e'], it['x'], it['k']
+        nm = x.get('name') or k
+        sid = stock_id(x.get('url'))
+        ent = (M.get('items') or {}).get(sid) if sid else None
+        f = root / ent['file'] if ent and ent.get('file') else (root / x['file'] if x.get('file') and not re.match(r'^(https?:|data:|blob:)', x['file']) else None)
+        if not f or not f.is_file():
+            needs.append(f"stock {k} “{nm}” is not in Downloads yet (press Approve Stock on {seqn})")
+            continue
+        pos = (e.get('pos') or '').replace(' ', '')
+        if re.search(r'(^|;)(left|top|width|height|right|bottom):', pos) and 'inset:0' not in pos:
+            needs.append(f"stock {k} “{nm}” is a framed panel ({pos[:40]}…): not placed, Claude places it with Motion crop + the panel ring")
+            continue
+        fa, fb = int(round(float(e['in']) * fps)), int(round(float(e['out']) * fps))
+        smp = {}
+        for fi in range(fa, min(fb, N)):
+            v = cam[fi].get('st', {}).get(k)
+            if v:
+                smp[fi] = v
+        if not smp:
+            needs.append(f"stock {k} “{nm}” is never on screen in the Studio (skipped)")
+            continue
+        sw, sh = probe(f)
+        if not sw:
+            needs.append(f"stock {k} “{nm}”: cannot read {f.name}")
+            continue
+        last = None
+        rows, trows, blend = [], [], 'normal'
+        for fi in range(fa, min(fb, N)):
+            v = smp.get(fi) or last or next(iter(smp.values()))
+            last = v
+            l, t, w, h, op, bm = v
+            if bm == 'screen':
+                blend = 'screen'
+            cov = max(w / sw, h / sh)
+            cx, cy = (l + w / 2) / LW, (t + h / 2) / LH
+            rows.append((cov * kpx * 100, cx, cy, op * 100))
+            trows.append((w / LW * 100, cx, cy))
+        keep = simplify(rows, (0.03, 0.25 / W, 0.25 / H, 0.3))
+        keys = [[f2, round(rows[f2][0], 4), round(rows[f2][1], 6), round(rows[f2][2], 6), round(rows[f2][3], 2)] for f2 in keep]
+        css = x.get('css') or ''
+        gray = 'grayscale' in css
+        if re.search(r'contrast|brightness|saturate|blur|sepia|hue', css):
+            needs.append(f"stock {k} “{nm}”: filter {css[:50]} (only grayscale copied)")
+        if abs(float(x.get('rate') or 1) - 1) > 1e-3:
+            needs.append(f"stock {k} “{nm}”: plays at speed {x.get('rate')} (placed at normal speed)")
+        html = e.get('html') or ''
+        tint = None
+        tm_ = TINT.findall(html)
+        rest = TINT.sub('', html).strip()
+        if rest:
+            needs.append(f"stock {k} “{nm}”: extra graphics on the stock not placed ({re.sub('<[^>]+>', ' ', rest)[:50].strip() or rest[:50]})")
+        if tm_:
+            col = tm_[0][1:]
+            a_css = int(col[6:8], 16) / 255 if len(col) == 8 else 1.0
+            a_png = 1 - (1 - a_css) ** 1.96  # sequence composites in linear light (measured 9 Dec)
+            tf = dst / f'{prefix} {seqn} Claude - Tint {col[:6]}{int(round(a_css * 100)):02d}.png'
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c=0x{col[:6]}@{a_png:.4f}:s={W}x{H},format=rgba', '-frames:v', '1', str(tf)], check=True)
+            tk = simplify(trows, (0.03, 0.25 / W, 0.25 / H))
+            tint = {'file': str(tf).replace(chr(92), '/'), 'keys': [[f2, round(trows[f2][0], 4), round(trows[f2][1], 6), round(trows[f2][2], 6)] for f2 in tk]}
+        a_s = round(at + fa / fps, 4)
+        stock.append({'k': k, 'file': str(f).replace(chr(92), '/'), 'a': a_s, 'b': round(at + min(fb, N) / fps, 4), 'in': float(x.get('at') or 0),
+                      'keys': keys, 'blend': blend, 'gray': gray, 'tint': tint})
+
+    cuts = [c for c in ((s.get('media') or {}).get('cuts') or []) if isinstance(c, list)]
+    bounds = sorted({round(float(c[1]), 4) for c in cuts if 0 < float(c[1]) < dur - 1e-3}) if cuts else []
+    plan = {'seq': pseq, 'at': at, 'dur': dur, 'fps': fps, 'W': W, 'H': H, 'adjItem': ADJ_ITEM, 'adjName': f'{prefix} {seqn} Claude - Camera',
+            'idle': idle, 'keys': ckeys, 'cuts': [round(at + b, 4) for b in bounds],
+            'layers': [{'g': g, 'file': str(f).replace('\\', '/'), 'name': f.name} for g, f in files.items()],
+            'stock': stock, 'adjTemplate': str(HERE / 'adjustment_template.prproj').replace(chr(92), '/') if (HERE / 'adjustment_template.prproj').is_file() else '', 'old': [f'{prefix} {seqn} Claude - Camera.mov', f'{prefix} {seqn} Claude - Stock Tint.png']}
+    (work / 'plan.json').write_text(json.dumps(plan, indent=1))
+    if no_place:
+        say(type='done', placed=False, work=str(work), keys=len(ckeys), stock=len(stock), needs=needs, seconds=round(time.time() - t_start))
+        return
+
+    # 6. place
+    prog(85, 'Placing in Premiere')
+    status(planner, P, seqn, 85, 'Fast export: placing in Premiere')
+    r = apply_job(root, f'fast_place_{seqn}', JSX_LIB + (HERE / 'place.jsx').read_text(encoding='utf-8').replace('__PLAN__', json.dumps(plan)), wait=300)
+    if r is None:
+        raise RuntimeError('Premiere did not answer the place job (it stays queued in _apply and runs when the Claude Apply panel opens)')
+    (work / 'place_result.txt').write_text(r, encoding='utf-8')
+    if 'ERROR' in r or 'NEED_ADJ' in r:
+        raise RuntimeError('Premiere: ' + ' / '.join(l for l in r.splitlines() if 'ERROR' in l or 'NEED_ADJ' in l)[:400])
+
+    # 7. save the project file (frame, request handled, review cleared like a Claude export)
+    raw = planner.read_text(encoding='utf-8')
+    bk = planner.parent / 'Planner App' / '.backups'
+    bk.mkdir(parents=True, exist_ok=True)
+    (bk / f"{planner.stem} {time.strftime('%Y-%m-%d_%H%M%S')} before fast export {seqn}.planner").write_text(raw, encoding='utf-8')
+    J = json.loads(raw)
+    J['frame'] = {'w': W, 'h': H}
+    for x in J['sequences']:
+        if x['id'] == s['id']:
+            ap = (x.get('review') or {}).get('approved')
+            x['review'] = {'approved': ap} if ap is not None else {}
+            x['timeline'] = {}
+    if req_at and J.get('request') and J['request'].get('at') == req_at:
+        J['request']['handled'] = True
+    J['savedAt'] = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime())
+    planner.write_text(json.dumps(J), encoding='utf-8')
+    secs = round(time.time() - t_start)
+    msg = f'{seqn} in Premiere ({W}x{H}) in {secs // 60}m {secs % 60}s: camera = adjustment layer ({len(ckeys)} keys), ' + \
+          ', '.join(n['name'].split(' - ')[-1].replace('.mov', '') for n in plan['layers']) + (f', {len(stock)} stock' if stock else '')
+    status(planner, P, seqn, 100 if not needs else 90, msg if not needs else msg + ' · Claude finishes: ' + '; '.join(needs), 'done' if not needs else 'working')
+    say(type='needs_claude' if needs else 'done', step=msg, needs=needs, result=r[-3000:], seconds=secs, work=str(work))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as ex:
+        say(type='error', error=str(ex)[:600])
+        sys.exit(2)

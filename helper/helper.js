@@ -5,7 +5,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), fsp = fs.promises, path = require('path'), os = require('os'), { spawn, spawnSync } = require('child_process');
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const DIR = __dirname;
 const CFG_FILE = path.join(DIR, 'config.json');
 let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8').replace(/^\uFEFF/, '')); } catch (e) {}
@@ -159,9 +159,10 @@ function next() {
     return;
   }
   const j = queue.shift(); job = j;
+  if (fastOk(j)) return runFast(j);
   const claude = findClaude(); if (!claude) { j.state = 'error'; j.step = 'Claude Code is not installed'; finish(j); return; }
   const cwd = projectRoot(j.file);
-  const prompt = `Use the planner skill.\nProject file: ${j.file}\nComputer: ${process.platform === 'darwin' ? 'Mac' : process.platform === 'win32' ? 'Windows PC' : process.platform}\nRequest: ${j.command}\n${j.request ? 'Request details for THIS job (the project file\'s `request` field may already be a newer queued request, so use these): ' + JSON.stringify(j.request).slice(0, 60000) + '\n' : ''}Do the request now, from start to finish, without asking questions. Reply to the user in short, simple Taglish at the end.`;
+  const prompt = `Use the planner skill.\nProject file: ${j.file}\nComputer: ${process.platform === 'darwin' ? 'Mac' : process.platform === 'win32' ? 'Windows PC' : process.platform}\nRequest: ${j.command}\n${j.request ? 'Request details for THIS job (the project file\'s `request` field may already be a newer queued request, so use these): ' + JSON.stringify(j.request).slice(0, 60000) + '\n' : ''}${j.fastNote ? j.fastNote + '\n' : ''}Do the request now, from start to finish, without asking questions. Reply to the user in short, simple Taglish at the end.`;
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits',
     '--allowedTools', 'Read,Write,Edit,MultiEdit,Glob,Grep,Bash,' + (process.platform === 'win32' ? 'PowerShell,' : '') + 'WebFetch,WebSearch,TodoWrite,Skill,Task'];
   let model = cfg.model; try { model = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8').replace(/^\uFEFF/, '')).model; } catch (e) {}   // read fresh, so a fixed config works without a restart
@@ -197,6 +198,45 @@ function next() {
     }
     child = null; finish(j);
   });
+}
+/* ---------- 1.6.0: FAST EXPORT. "/planner export P1" runs fastexport/export_fast.py with no Claude: camera = an adjustment
+   layer with Transform keys, only the graphics frames with something on screen are rendered (all Chrome windows at once),
+   smooth_glow, stock originals from Approve Stock, placed by one Claude Apply job. What it cannot do the Studio's way
+   (framed stock panels, behind-speaker roto, camera blur…) goes to Claude as a short follow-up job; if the fast path
+   fails, the normal Claude export runs. config.json "fastExport": false turns it off. ---------- */
+const FAST_PY = path.join(DIR, 'fastexport', 'export_fast.py');
+function fastOk(j) {
+  let on = cfg.fastExport; try { on = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8').replace(/^﻿/, '')).fastExport; } catch (e) {}
+  return on !== false && !j.fastTried && j.kind === 'export' && /^p\d+$/i.test(j.seq || '') && fs.existsSync(FAST_PY);
+}
+function runFast(j) {
+  j.fastTried = true;
+  Object.assign(j, { state: 'running', step: 'Fast export (no Claude)…', pct: 2, started: new Date().toISOString() });
+  const args = ['-u', FAST_PY, j.file, j.seq]; if (j.request && j.request.at) args.push('--request-at', String(j.request.at));
+  log('fast export', j.id, j.seq, j.file);
+  try { child = spawn(pythonExe(), args, { cwd: path.dirname(FAST_PY), windowsHide: true }); }
+  catch (e) { child = null; j.fastNote = 'The fast export could not start (' + e.message + '): do the whole export.'; j.state = 'queued'; queue.unshift(j); return setImmediate(next); }
+  const out = fs.createWriteStream(path.join(LOGS, `fast-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`));
+  let buf = '', last = null, err = '';
+  child.stdout.on('data', d => { out.write(d); buf += d; let i;
+    while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
+      let ev; try { ev = JSON.parse(line); } catch (e) { continue; }
+      if (ev.type === 'progress') { j.pct = Math.max(j.pct, Math.min(99, +ev.pct || 0)); j.step = String(ev.step || '').slice(0, 160); j.steps.push({ t: new Date().toISOString(), text: j.step, said: false }); if (j.steps.length > 60) j.steps.shift(); }
+      else last = ev; } });
+  child.stderr.on('data', d => { err += d; if (err.length > 4000) err = err.slice(-4000); out.write(d); });
+  child.on('error', e => { err += String(e.message); });
+  child.on('close', code => { out.end(); child = null;
+    if (j.state === 'cancelled') return finish(j);
+    if (last && last.type === 'done') { j.state = 'done'; j.step = String(last.step || 'Done').slice(0, 300); j.result = { ok: true, text: j.step, seconds: last.seconds, fast: true }; return finish(j); }
+    const where = 'Fast export work folder: ' + ((last && last.work) || '~/render_fast') + '.';
+    if (last && last.type === 'needs_claude') {
+      j.fastNote = 'FAST EXPORT ALREADY DID most of this (no Claude): ' + last.step + '. ' + where + ' Do NOT render or place again the camera adjustment layer, graphics or stock it placed. Finish ONLY these, in the same Premiere sequence, in the planner style: ' + (last.needs || []).join(' | ') + '. Its Premiere result: ' + String(last.result || '').slice(-1500);
+      j.step = 'Fast export done; Claude finishes ' + (last.needs || []).length + ' item(s)';
+    } else {
+      j.fastNote = 'The fast export (no Claude) failed: ' + String((last && last.error) || err.trim().split('\n').pop() || ('code ' + code)).slice(0, 400) + '. ' + where + ' Do the whole export the normal way.';
+      j.step = 'Fast export failed, Claude does it';
+    }
+    log('fast export', j.id, j.step); j.state = 'queued'; queue.unshift(j); setImmediate(next); });
 }
 function finish(j) {
   j.ended = new Date().toISOString(); if (j.state === 'done') j.pct = 100;
