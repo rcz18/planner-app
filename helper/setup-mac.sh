@@ -122,7 +122,7 @@ else
   curl -fsSL "$BASE/SKILL.md?v=$V" -o "$HOME/.claude/skills/planner/SKILL.md" || die 'Hindi ma-download ang planner skill.'
 fi
 mv "$DIR/helper.js.new" "$DIR/helper.js"
-mkdir -p "$DIR/fastexport"; for f in export_fast.py fx_cam.py fx_render.py place.jsx; do curl -fsSL "$BASE/fastexport/$f?v=$V" -o "$DIR/fastexport/$f" || echo "Fast export file $f not updated."; done
+mkdir -p "$DIR/fastexport"; for f in export_fast.py fx_cam.py fx_render.py place.jsx place_more.py place_more.jsx; do curl -fsSL "$BASE/fastexport/$f?v=$V" -o "$DIR/fastexport/$f" || echo "Fast export file $f not updated."; done
 curl -fsSL "$BASE/stock_dl.py?v=$V" -o "$DIR/stock_dl.py" || echo "Stock downloader not updated (Approve Stock)."
 "$NODE" -e 'const [f,root,port,claude,node,model]=process.argv.slice(1);const c={root,port:+port,claude,node};if(model)c.model=model;require("fs").writeFileSync(f,JSON.stringify(c,null,2))' \
   "$DIR/config.json" "$ROOT" "$PORT" "$CLAUDE" "$NODE" "$OLD_MODEL"

@@ -230,7 +230,7 @@ function runFast(j) {
     if (last && last.type === 'done') { j.state = 'done'; j.step = String(last.step || 'Done').slice(0, 300); j.result = { ok: true, text: j.step, seconds: last.seconds, fast: true }; return finish(j); }
     const where = 'Fast export work folder: ' + ((last && last.work) || '~/render_fast') + '.';
     if (last && last.type === 'needs_claude') {
-      j.fastNote = 'FAST EXPORT ALREADY DID most of this (no Claude): ' + last.step + '. ' + where + ' Do NOT render or place again the camera adjustment layer, graphics or stock it placed. Finish ONLY these, in the same Premiere sequence, in the planner style: ' + (last.needs || []).join(' | ') + '. Its Premiere result: ' + String(last.result || '').slice(-1500);
+      j.fastNote = 'FAST EXPORT ALREADY DID most of this (no Claude): ' + last.step + '. ' + where + ' Do NOT render or place again the camera adjustment layer, graphics or stock it placed. Finish ONLY these, in the same Premiere sequence, in the planner style (render them, then put them in Premiere with ONE run of `python "' + path.join(DIR, 'fastexport', 'place_more.py') + '" <spec.json>` (read its top comment; about 10 s), never a hand-written place script): ' + (last.needs || []).join(' | ') + '. Its Premiere result: ' + String(last.result || '').slice(-1500);
       j.step = 'Fast export done; Claude finishes ' + (last.needs || []).length + ' item(s)';
     } else {
       j.fastNote = 'The fast export (no Claude) failed: ' + String((last && last.error) || err.trim().split('\n').pop() || ('code ' + code)).slice(0, 400) + '. ' + where + ' Do the whole export the normal way.';
