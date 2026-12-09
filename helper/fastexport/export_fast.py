@@ -366,19 +366,28 @@ def main():
         prog(70, 'Smoothing glows (smooth_glow)')
         status(planner, P, seqn, 70, 'Fast export: smooth_glow')
         tools = find_tools()
-        sp = []
-        for g in groups:
-            final = dst / f'{prefix} {seqn} Claude - {names[g]}.mov'
-            files[g] = final
-            sp.append(subprocess.Popen([sys.executable, str(tools / 'smooth_glow.py'), 'gfx', str(work / f'out_{g}' / 'g_%04d.png'), str(final), f'{fps:g}'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
+        sp, local = [], {}
+        (work / 'enc').mkdir(exist_ok=True)
+        for g in groups:   # encode on the local disk (writing straight to Google Drive ran at ~4 MB/s), copy once at the end
+            local[g] = work / 'enc' / f'{prefix} {seqn} Claude - {names[g]}.mov'
+            sp.append(subprocess.Popen([sys.executable, str(tools / 'smooth_glow.py'), 'gfx', str(work / f'out_{g}' / 'g_%04d.png'), str(local[g]), f'{fps:g}'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
+        t_sg = time.time()
+        while any(p.poll() is None for p in sp):
+            mb = sum(f.stat().st_size for f in local.values() if f.exists()) / 1e6
+            prog(70, f'Smoothing glows (smooth_glow): {int(time.time() - t_sg)} s, {mb:.0f} MB written')
+            time.sleep(4)
         for p in sp:
             o = p.communicate()[0]
             if p.returncode:
                 raise RuntimeError('smooth_glow failed: ' + o[-400:])
-        for g, f in files.items():
+        for g, f in local.items():
             w2, h2 = probe(f)
             if (w2, h2) != (W, H):
                 raise RuntimeError(f'{f.name} is {w2}x{h2}, not {W}x{H}')
+            files[g] = dst / f.name
+            if files[g] != f:
+                prog(80, f'Copying {f.name} ({f.stat().st_size / 1e6:.0f} MB) to {dst.name}')
+                shutil.copyfile(f, files[g])
 
     # 5. stock
     M = {}
