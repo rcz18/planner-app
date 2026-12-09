@@ -275,10 +275,64 @@ class Stock:
         except Exception:
             return None
 
-    def envato(self, url, want_h, project_name, step):
+    def title_slugs(self):
+        """Titles on the item page, as file-name slugs (Envato names the file after the item's current title)."""
+        out = []
+        try:   # "Call Center Employees Typing at Computers - Videos - Envato" (older: "<title>, People Stock Footage ft. …")
+            t = re.split(r'\s+-\s+|,\s', self.page.title() or '')[0].strip()
+            if len(t) >= 8:
+                out.append(re.sub(r'[^a-z0-9]+', '-', t.lower()).strip('-'))
+        except Exception:
+            pass
+        try:
+            hs = self.page.get_by_role('heading')
+            for i in range(min(hs.count(), 12)):
+                t = (hs.nth(i).inner_text() or '').strip()
+                if 8 <= len(t) <= 120:
+                    out.append(re.sub(r'[^a-z0-9]+', '-', t.lower()).strip('-'))
+        except Exception:
+            pass
+        return out
+
+    def envato_format(self, want_h, step):
+        """Envato's format menu beside Download, e.g. "4K (4096 x 2160 / 786 MB)" and "2K (2048 x 1080 / 3.96 MB)":
+        take the smallest one that is at least the video's height (1080 project -> the 1080 file), else the biggest."""
+        p = self.page
+        trig = p.locator('[data-cy=idp-format-dropdown-trigger]')
+        try:
+            if not trig.count() or not trig.first.is_visible():
+                return None
+            trig.first.click()
+            p.wait_for_timeout(1200)
+            opts = p.locator('[data-cy=idp-format-option]')
+            got = []
+            for i in range(opts.count()):
+                t = opts.nth(i).inner_text()
+                m = re.search(r'(\d{3,5})\s*[x×]\s*(\d{3,5})', t)
+                if m:
+                    got.append((int(m.group(2)), t.split('(')[0].strip(), opts.nth(i)))
+            if not got:
+                p.keyboard.press('Escape')
+                return None
+            got.sort(key=lambda x: x[0])
+            pick = next((g for g in got if g[0] >= want_h * 0.95), got[-1])
+            pick[2].click()
+            p.wait_for_timeout(800)
+            step(f'Envato format: {pick[1]} ({pick[0]}p)')
+            return pick[0]
+        except Exception:
+            try:
+                p.keyboard.press('Escape')
+            except Exception:
+                pass
+            return None
+
+    def envato(self, url, want_h, project_name, step, dl=None):
+        # 2026 Envato: elements.envato.com opens the item on app.envato.com, and "Download <size>" starts the original
+        # straight away (licence is automatic). Older pages had a licence dialog; that is still handled below.
         p = self.page
         p.goto(url, wait_until='domcontentloaded', timeout=90000)
-        dl_btn = lambda: p.get_by_role('button', name=re.compile(r'^\s*download\s*$', re.I))
+        dl_btn = lambda: p.get_by_role('button', name=re.compile(r'^\s*download\b', re.I))
         def ready():
             try:
                 return dl_btn().count() > 0 and dl_btn().first.is_visible()
@@ -289,11 +343,20 @@ class Stock:
             self.need_sign_in('Envato Elements', ready, step)
             p.goto(url, wait_until='domcontentloaded', timeout=90000)
             p.wait_for_timeout(2500)
+        if dl is not None:   # the file may already be here under the item's title (no second download)
+            for s in self.title_slugs():
+                hit = next((f for f in dl.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXT and norm(f.name).startswith(norm(s)[:45])), None)
+                if hit:
+                    return hit
+        self.envato_format(want_h, step)
         before = {f.name for f in self.tmp.iterdir()}
         dl_btn().first.click()
-        p.wait_for_timeout(1500)
+        p.wait_for_timeout(2500)
+        if [f for f in self.tmp.iterdir() if f.name not in before]:   # started straight away
+            step('Downloading from Envato…')
+            return self.wait_file(before)
         dlg = p.get_by_role('dialog')
-        scope = dlg.last if dlg.count() else p
+        scope = dlg.last if dlg.count() and dlg.last.is_visible() else p
         self.pick_res(scope, want_h)
         # license box: type the project name (or keep the one already there), then the dialog's download button
         try:
@@ -392,13 +455,14 @@ def main():
                     stock = stock or Stock()
                     stock.open()
                     if 'envato' in src or 'envato.com' in url:
-                        got = stock.envato(url, want_h, job.get('projectName') or 'Preview Studio', lambda t: step(t, i))
+                        got = stock.envato(url, want_h, job.get('projectName') or 'Preview Studio', lambda t: step(t, i), dl)
                     elif 'motion' in src or 'motionarray.com' in url:
                         got = stock.motion_array(url, want_h, lambda t: step(t, i))
                     else:
                         raise RuntimeError('Unknown stock site: ' + (it.get('src') or url))
+                    was_here = Path(got).parent.resolve() == dl.resolve()
                     f = into_project(got, dl)
-                    res['how'] = 'downloaded'
+                    res['how'] = 'already in Downloads (same title)' if was_here else 'downloaded'
                 info = probe(f)
                 play = f
                 if not playable(info, f):
