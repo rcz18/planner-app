@@ -105,6 +105,9 @@ def apply_job(root, name, jsx, wait=180):
         except Exception:
             pass
     jsx = jsx.replace('__RESULT__', json.dumps(str(res).replace('\\', '/')))
+    if '\n(function(){' in jsx and not jsx.lstrip().startswith('('):   # the Claude Apply panel runs ONE expression: put the helpers inside it
+        lib, body = jsx.split('\n(function(){', 1)
+        jsx = '(function(){\n' + lib + '\nreturn (function(){' + body.rstrip().rstrip(';') + ';\n})()'
     (a / f'{name}.job.json').write_text(jsx, encoding='utf-8')
     t0 = time.time()
     while time.time() - t0 < wait:

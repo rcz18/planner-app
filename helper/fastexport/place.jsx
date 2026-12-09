@@ -58,6 +58,9 @@ try{
  var floor=1;
  if(!PL.idle){
   var adj=findByName(app.project.rootItem,PL.adjItem);
+  if(!adj){ /* an adjustment layer in the bins (File > New > Adjustment Layer): no media path, named "Adjustment Layer…" */
+   (function walk(it){for(var i=0;i<it.children.numItems&&!adj;i++){var c=it.children[i];if(c.type===ProjectItemType.BIN)walk(c);else if(/^adjustment layer/i.test(String(c.name))){var mp='x';try{mp=c.getMediaPath();}catch(e){mp='';}if(!mp)adj=c;}}})(app.project.rootItem);
+  }
   if(!adj){ /* any adjustment layer already in a sequence of this project */
    for(var si=0;si<app.project.sequences.numSequences&&!adj;si++){var sq=app.project.sequences[si];for(var vt=0;vt<sq.videoTracks.numTracks&&!adj;vt++){var cl=sq.videoTracks[vt].clips;for(var ci=0;ci<cl.numItems;ci++){var isA=false;try{isA=cl[ci].isAdjustmentLayer();}catch(e){}if(isA){adj=cl[ci].projectItem;break;}}}}
   }
@@ -66,7 +69,6 @@ try{
    for(var i=0;i<qm.length&&!adj;i++){try{qe.project[qm[i]](PL.W,PL.H,1,1);}catch(e){try{qe.project[qm[i]]();}catch(e2){}}
     for(var c=0;c<app.project.rootItem.children.numItems;c++){var it=app.project.rootItem.children[c];if(/adjustment/i.test(String(it.name))){var mp='x';try{mp=it.getMediaPath();}catch(e){mp='';}if(!mp){adj=it;break;}}}}
    if(!adj)throw new Error('NEED_ADJ no adjustment layer in this project (QE methods: '+qm.join(',')+')');}
-  try{if(String(adj.name)!==PL.adjItem)adj.name=PL.adjItem;}catch(e){}
   var at=pick(1,A0,A1);
   var ac=put(adj,at,A0,A1,null);try{ac.name=PL.adjName;}catch(e){}
   ac=findClipAt(seq.videoTracks[at],A0);
