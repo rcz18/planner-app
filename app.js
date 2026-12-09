@@ -1,11 +1,11 @@
-import { createPreview, frameAR } from './engine.js?v=17.22';
-import { createTimeline, fmtTC } from './timeline.js?v=17.22';
-import { attachTools, wireMic } from './tools.js?v=17.22';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.22';
-import { wireRefs, refsText } from './refs.js?v=17.22';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.22';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.22';
-import { openProgress, sound, kindName } from './progress.js?v=17.22';
+import { createPreview, frameAR } from './engine.js?v=17.23';
+import { createTimeline, fmtTC } from './timeline.js?v=17.23';
+import { attachTools, wireMic } from './tools.js?v=17.23';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.23';
+import { wireRefs, refsText } from './refs.js?v=17.23';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.23';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.23';
+import { openProgress, sound, kindName } from './progress.js?v=17.23';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -216,6 +216,7 @@ function mount(file) {
     onLayers: ro ? null : setLayerOrder, onBg: ro ? null : setBg, onDelete: ro ? null : deleteLayer, onAddLayer: ro ? null : addLayer, onMute: ro ? null : muteLayers, onSwap: ro ? null : setSwap, resolve: brollSrc, speaker: speakerName(), ro });
   tools = attachTools({ P: S, pv, tl, host: $('#monitor'), bar: $('#tools'), hint: $('#toolHint'), onChange: changedNow, onAddMedia: addMedia, mediaSrc, onDelete: ro ? null : deleteLayer });
   $('#tools').hidden = !!S.mirror; if (S.mirror) $('#toolHint').textContent = 'View only: this tab shows P1–P8 back to back, with every change you make in those tabs.';
+  pv.video.addEventListener('loadedmetadata', () => fitFrameToVideo(pv && pv.video), { once: true });
   pv.video.addEventListener('timeupdate', markBeat); pv.video.addEventListener('seeked', markBeat);
   if (S.mirror) { const pb = $('#timeline .tlPlay'); if (pb) { const b = document.createElement('button'); b.type = 'button'; b.className = 'tlBtn tlRefresh'; b.textContent = '⟳ Refresh FULL'; b.title = 'Get the newest P tabs into FULL'; b.onclick = refreshFull; pb.after(b); } }
 }
@@ -702,7 +703,7 @@ document.addEventListener('input', e => { if (!S) return; const t = e.target;
 const seqName = () => S.name || S.id.toUpperCase();
 function summary(kind) {
   const R = S.review;
-  const L = [`${kind === 'apply' ? `Apply ${seqName()} to sequence (this version is approved).` : `Revise ${seqName()} plan.`} (${S.version || ''}) My picks and notes:`];
+  const L = [`${kind === 'apply' ? `Apply ${seqName()} to sequence (this version is approved). RENDER SIZE: ${frameSizeText()}.` : `Revise ${seqName()} plan.`} (${S.version || ''}) My picks and notes:`];
   orig[S.id].forEach(b => L.push(`${b.id} (${b.title}): ${R.picks[b.id] || 'no pick'}${R.notes[b.id] ? ' · note: ' + R.notes[b.id].trim() : ''}${tl ? tl.changesText(b.id) : ''}${tools ? tools.text(b.id) : ''}${lookText(S, b.id)}`));
   directText(S).forEach(x => L.push(x));
   if (ideaText(S)) L.push(ideaText(S));
@@ -738,7 +739,7 @@ $('#renderBtn').onclick = async () => {
   const R = S.review, edits = Object.values(R.picks).filter(Boolean).length + Object.values(R.notes).filter(x => x && x.trim()).length + Object.keys(S.timeline).length + Object.keys(R.moves || {}).length + (R.cams || []).length + (R.drawings || []).length + ((R.general || '').trim() ? 1 : 0) + layerCount(R) + markCount(R);
   if (edits && !(await ask(`${seqName()} has notes or edits that Claude hasn't done yet. Export ${S.version || 'this version'} as it is now (your notes are ignored)?`, 'Export as is', 'Cancel'))) return;
   const sent0 = S.review.sent; markSent(S);
-  const ok = await save({ kind: 'apply', sequence: S.id, at: new Date().toISOString(), summary: `Export ${seqName()} ${S.version || ''}: render exactly as it is in the planner and apply it to its Premiere sequence. No plan changes.${muteText(S)}${ownText(S)}${brollText(S)}` });
+  const ok = await save({ kind: 'apply', sequence: S.id, at: new Date().toISOString(), summary: `Export ${seqName()} ${S.version || ''}: render exactly as it is in the planner and apply it to its Premiere sequence. No plan changes. RENDER SIZE: ${frameSizeText()}.${muteText(S)}${ownText(S)}${brollText(S)}` });
   if (!ok) { S.review.sent = sent0; return; }
   const line = `/planner export ${seqName()}`;
   jobs[seqName().toLowerCase()] = { seq: seqName(), pct: 0, step: 'Waiting for Claude', state: 'waiting', since: new Date().toISOString() };
@@ -761,6 +762,7 @@ function ownText(s) { const ks = ownKeys(s); if (!ks.length) return '';
   return ` My own Background layers (right-click): ${ks.join(', ')}: render ONLY these, with alpha, as their own file “<hook render name> - Background.mov” on their own video track above the Roto plate and below Graphics (move Graphics up a track if it sits right there). Keep them out of the Roto plate, the Camera and the Graphics file. Mark each one ownLayer: true in the plan.`; }
 /* v17.17: Export / Apply must bring the stock in. Every live B-roll layer (with the user's swap) is listed with times and source;
    Claude downloads the licensed file into the project's Downloads folder, places it on its own track and checks it, and never skips one silently. */
+function frameSizeText() { const f = P && P.frame; return `${f ? f.w + '×' + f.h : 'the frame'} = the Premiere sequence size; probe the sequence first and if it is bigger (e.g. 3840×2160) render Camera, Graphics, Roto and every layer at the sequence size, never smaller`; }
 function brollList(s) { const L = (s.review || {}).layers || {}, del = new Set(L.deleted || []), mute = new Set(L.mute || []), sw = L.swap || {}, off = (s.place && +s.place.at) || 0, out = [];
   (orig[s.id] || []).forEach(b => b.els.forEach((e, i) => { const k = b.id + ':' + i; if (!e.broll || e._del || del.has(k)) return; if (mute.has(k) ? !e.off : e.off) return;
     const B = e.broll, j = Object.prototype.hasOwnProperty.call(sw, k) ? sw[k] : B._pick, x = Number.isInteger(j) && j >= 0 && (B.alts || [])[j] ? { ...B, ...B.alts[j] } : B;
@@ -866,11 +868,22 @@ function deriveMirror(F) {
   R.cams.sort((a, b) => a.t - b.t);
 }
 
+/* v17.23: the project's frame follows the A-roll. A 4K A-roll (= a 4K Premiere sequence) makes the frame 3840×2160, so every
+   Export renders 4K from the start. Only bigger, same shape (a vertical crop project keeps its own frame). */
+function fitFrameToVideo(v) {
+  const vw = v && v.videoWidth, vh = v && v.videoHeight; if (!vw || !vh || !P || S && S.mirror) return;
+  const f = P.frame; if (f && +f.w >= vw && +f.h >= vh) return;
+  if (f && Math.abs(f.w / f.h - vw / vh) > 0.02) return;
+  if (f) { f.w = vw; f.h = vh; } else { P.frame = { w: vw, h: vh }; P.sequences.forEach(s => Object.defineProperty(s, '_frame', { value: P.frame, configurable: true, writable: true, enumerable: false })); }
+  paintTitle(); const m = `Frame is now ${vw}×${vh}, the size of the A-roll / Premiere sequence: every Export renders at this size. Save to keep it.`;
+  status(m); $('#sendMsg').innerHTML = esc(m);
+}
+
 /* ---------- approve this tab ---------- */
 function paintApprove() { const b = $('#approveBtn'); if (!b || !S) return; const on = !!S.review.approved; b.classList.toggle('on', on); b.textContent = on ? '✓ Approved' : '✓ Approve'; }
 $('#approveBtn').onclick = () => { if (!S || S.mirror) return; S.review.approved = !S.review.approved; paintApprove(); changedNow(); status(S.review.approved ? `${seqName()} approved ✓ (Save to keep it)` : `${seqName()} not approved`); };
 
-/* ---------- v17.22 Approve Stock Footage: the helper downloads the ORIGINAL of every stock clip this part uses into the project's
+/* ---------- v17.23 Approve Stock Footage: the helper downloads the ORIGINAL of every stock clip this part uses into the project's
    Downloads folder (reuses what is there, never twice; clips this part dropped go to Downloads/_unused). The preview then plays
    the originals (Downloads/_stock_map.json: item id → file). Nothing is put in Premiere until Export. ---------- */
 let stockMap = null, stockPoll = null;
@@ -946,7 +959,7 @@ async function addMedia(t) {
   return m;
 }
 /* v17.17: B-roll files (and their thumbnails) live in the project folder, e.g. "Planner App/broll/P2 gym 01.mp4" */
-const brollSrc = (f, b) => { const st = stockEntry(b); if (st) return stockSrc(st).then(u => u || brollSrc(f));   // v17.22: the approved original
+const brollSrc = (f, b) => { const st = stockEntry(b); if (st) return stockSrc(st).then(u => u || brollSrc(f));   // v17.23: the approved original
   return f ? (/^(data:|blob:|https?:)/.test(f) ? f : mediaSrc({ id: f, file: f })) : ''; };
 const speakerName = () => (S && S.speaker) || P.speaker || (/impact/i.test((P.name || '') + ' ' + (P.client || '')) ? 'Richard' : 'the speaker');
 async function mediaSrc(m) { const key = m.file || m.id; if (m.data) return m.data; if (mediaCache.has(key)) return mediaCache.get(key); if (mediaCache.has(m.id)) return mediaCache.get(m.id);
