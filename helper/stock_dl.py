@@ -294,6 +294,26 @@ class Stock:
             pass
         return out
 
+    def envato_sizes(self):
+        """Heights Envato offers for this item (the format menu), [] when it has only one file."""
+        p = self.page
+        trig = p.locator('[data-cy=idp-format-dropdown-trigger]')
+        out = []
+        try:
+            if trig.count() and trig.first.is_visible():
+                trig.first.click()
+                p.wait_for_timeout(1200)
+                opts = p.locator('[data-cy=idp-format-option]')
+                for i in range(opts.count()):
+                    m = re.search(r'(\d{3,5})\s*[x×]\s*(\d{3,5})', opts.nth(i).inner_text())
+                    if m:
+                        out.append(int(m.group(2)))
+                trig.first.click()   # close the menu (Escape would close the whole item on app.envato.com)
+                p.wait_for_timeout(600)
+        except Exception:
+            pass
+        return out
+
     def envato_format(self, want_h, step):
         """Envato's format menu beside Download, e.g. "4K (4096 x 2160 / 786 MB)" and "2K (2048 x 1080 / 3.96 MB)":
         take the smallest one that is at least the video's height (1080 project -> the 1080 file), else the biggest."""
@@ -312,7 +332,7 @@ class Stock:
                 if m:
                     got.append((int(m.group(2)), t.split('(')[0].strip(), opts.nth(i)))
             if not got:
-                p.keyboard.press('Escape')
+                trig.first.click()
                 return None
             got.sort(key=lambda x: x[0])
             pick = next((g for g in got if g[0] >= want_h * 0.95), got[-1])
@@ -321,13 +341,9 @@ class Stock:
             step(f'Envato format: {pick[1]} ({pick[0]}p)')
             return pick[0]
         except Exception:
-            try:
-                p.keyboard.press('Escape')
-            except Exception:
-                pass
             return None
 
-    def envato(self, url, want_h, project_name, step, dl=None):
+    def envato(self, url, want_h, project_name, step, dl=None, have=None):
         # 2026 Envato: elements.envato.com opens the item on app.envato.com, and "Download <size>" starts the original
         # straight away (licence is automatic). Older pages had a licence dialog; that is still handled below.
         p = self.page
@@ -338,16 +354,27 @@ class Stock:
                 return dl_btn().count() > 0 and dl_btn().first.is_visible()
             except Exception:
                 return False
-        p.wait_for_timeout(2500)
+        for _ in range(30):   # app.envato.com can take a while to show the item
+            if ready():
+                break
+            p.wait_for_timeout(500)
         if not ready():
             self.need_sign_in('Envato Elements', ready, step)
             p.goto(url, wait_until='domcontentloaded', timeout=90000)
             p.wait_for_timeout(2500)
-        if dl is not None:   # the file may already be here under the item's title (no second download)
+        sizes = self.envato_sizes()
+        def good_enough(f):   # reuse a file we have unless Envato has a bigger one that the video needs
+            h = int(probe(f).get('h') or 0)
+            return h >= want_h * 0.95 or not sizes or max(sizes) <= h
+        if have is not None and good_enough(have):
+            return have
+        if dl is not None and have is None:   # the file may already be here under the item's title (no second download)
             for s in self.title_slugs():
                 hit = next((f for f in dl.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXT and norm(f.name).startswith(norm(s)[:45])), None)
-                if hit:
+                if hit and good_enough(hit):
                     return hit
+                if hit:
+                    step(f'Have {probe(hit).get("h")}p, getting the {want_h}p file')
         self.envato_format(want_h, step)
         before = {f.name for f in self.tmp.iterdir()}
         dl_btn().first.click()
@@ -404,13 +431,38 @@ class Stock:
         return self.wait_file(before)
 
 
+# ---------------------------------------------------------------- the size to download
+def video_height(job, root):
+    """The real size of the edit: the A-roll of this part (what the Premiere sequence is made from), never smaller than
+    the Studio frame. A 4K A-roll with a 1080 Studio frame still gets 4K stock."""
+    fr = job.get('frame') or {}
+    h = 2160 if int(fr.get('h') or 1080) >= 2000 or int(fr.get('w') or 1920) >= 3800 else 1080
+    src = f"Studio frame {fr.get('w') or 1920}x{fr.get('h') or 1080}"
+    try:
+        P = json.loads(Path(job['plannerFile']).read_text(encoding='utf-8'))
+        seqs = P.get('sequences') or []
+        s = next((x for x in seqs if str(x.get('name') or x.get('id')).lower() == str(job.get('seq')).lower() or str(x.get('id')).lower() == str(job.get('seq')).lower()), None) or (seqs[0] if seqs else {})
+        rel_v = ((s or {}).get('media') or {}).get('video')
+        if rel_v:
+            info = probe(root / rel_v)
+            vw, vh = int(info.get('w') or 0), int(info.get('h') or 0)
+            if vw >= 3800 or vh >= 2000:
+                return 2160, f"A-roll {vw}x{vh}"
+            if vh and h < 2160:
+                return 1080, f"A-roll {vw}x{vh}"
+    except Exception:
+        pass
+    return h, src
+
+
 # ---------------------------------------------------------------- main
 def main():
     job = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
     root = Path(job['root'])
     dl = root / 'Downloads'
     dl.mkdir(exist_ok=True)
-    want_h = 2160 if int((job.get('frame') or {}).get('h') or 1080) >= 2000 or int((job.get('frame') or {}).get('w') or 1920) >= 3800 else 1080
+    want_h, size_from = video_height(job, root)
+    say(type='progress', i=0, n=len(job.get('items') or []), step=f'Stock size: {want_h}p (from {size_from})')
     pk = f"{job.get('project', '')}/{job.get('seq', '')}"
     M = load_map(dl)
     items = job.get('items') or []
@@ -443,6 +495,26 @@ def main():
                     if hit:
                         f = into_project(hit, dl)
                         res['how'] = 'already on the PC (moved into Downloads)' if PC_DOWNLOADS in hit.parents else 'already in Downloads'
+                url0 = it.get('url') or ''
+                if f and ('envato.com' in url0) and int(probe(f).get('h') or 0) < want_h * 0.95:
+                    # what we have is smaller than the video (e.g. 1080 stock in a 4K edit): get the bigger file if Envato has one
+                    stock = stock or Stock()
+                    stock.open()
+                    step(f'{i + 1}/{n} checking for a {want_h}p file', i)
+                    got = stock.envato(url0, want_h, job.get('projectName') or 'Preview Studio', lambda t: step(t, i), dl, have=f)
+                    if Path(got).resolve() != f.resolve():
+                        un = dl / '_unused'
+                        un.mkdir(exist_ok=True)
+                        old_play = (M['items'].get(cid) or {}).get('play')
+                        if old_play and old_play != (M['items'].get(cid) or {}).get('file'):
+                            try:
+                                (root / old_play).unlink()
+                            except Exception:
+                                pass
+                        if f.parent.name != '_unused':
+                            shutil.move(str(f), str(unique(un / f.name)))
+                        f = into_project(got, dl)
+                        res['how'] = f'got the bigger file (the smaller one is in _unused)'
                 if f and f.parent.name == '_unused':   # picked again: bring it back
                     back = unique(dl / f.name)
                     shutil.move(str(f), str(back))

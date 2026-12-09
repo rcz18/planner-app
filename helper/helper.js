@@ -234,7 +234,7 @@ function nextStock() {
   if (stockJob || !stockQ.length) return;
   const j = stockJob = stockQ.shift(); j.state = 'running'; j.step = 'Starting…';
   const jf = path.join(os.tmpdir(), `planner-stock-${process.pid}-${j.id}.json`);
-  fs.writeFileSync(jf, JSON.stringify({ root: j.root, project: j.project, seq: j.seq, frame: j.frame, projectName: j.projectName, items: j.items }));
+  fs.writeFileSync(jf, JSON.stringify({ root: j.root, plannerFile: j.file, project: j.project, seq: j.seq, frame: j.frame, projectName: j.projectName, items: j.items }));
   let ch; try { ch = spawn(pythonExe(), ['-u', STOCK_PY, jf], { cwd: DIR, windowsHide: true }); }
   catch (e) { j.state = 'error'; j.error = j.step = 'Could not start Python: ' + e.message; return endStock(j, jf); }
   let buf = '', err = '';
@@ -339,12 +339,23 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { reply(res, origin, e.code && e.code >= 400 && e.code < 600 ? e.code : 500, { error: e.message }); }
 });
 /* 1.4.1: when helper.js is updated, restart by itself (when nothing is running), so updates need no manual restart */
+/* 1.5.0: on Windows the helper runs from a scheduled task, and Windows ends every process of the task when this one exits,
+   so a plain spawn died with it. Start the new helper through WMI (outside the task), the same way the task does. */
+function relaunch() {
+  if (process.platform !== 'win32') return spawn(process.execPath, [SELF], { cwd: DIR, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  const q = x => "'" + String(x).replace(/'/g, "''") + "'";
+  const cmd = `conhost.exe --headless "${process.execPath}" "${SELF}"`;
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = ${q(cmd)}; CurrentDirectory = ${q(DIR)} }; exit $r.ReturnValue`],
+    { windowsHide: true, timeout: 30000 });
+  if (r.status !== 0) { log('relaunch through WMI failed (' + r.status + '), trying a plain start'); spawn(process.execPath, [SELF], { cwd: DIR, detached: true, stdio: 'ignore', windowsHide: true }).unref(); }
+}
 const SELF = __filename; let selfT = 0; try { selfT = fs.statSync(SELF).mtimeMs; } catch (e) {}
 setInterval(() => {
   let t = 0; try { t = fs.statSync(SELF).mtimeMs; } catch (e) { return; }
   if (!t || t === selfT || child || queue.length) return;
   log('helper.js updated, restarting');
-  server.close(() => { try { spawn(process.execPath, [SELF], { cwd: DIR, detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch (e) { log('restart failed', e.message); } process.exit(0); });
+  server.close(() => { try { relaunch(); } catch (e) { log('restart failed', e.message); } process.exit(0); });
   setTimeout(() => process.exit(0), 5000).unref();
 }, 20000).unref();
 server.on('error', e => { log('server error', e.code || e.message); if (e.code === 'EADDRINUSE') process.exit(0); });
