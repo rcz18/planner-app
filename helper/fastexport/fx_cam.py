@@ -1,6 +1,7 @@
 """Preview Studio fast export: read the camera (zoom / pan / blur / darkening / grayscale) of every frame from the engine.
 No screenshots, so it takes seconds. Writes cam.json = [{s, x, y, ox, oy, blur, scrim, gray, st}] in layout pixels.
-st = {stock key: [left, top, width, height, opacity, blend]} of every stock video on screen that frame.
+st = {stock key: [left, top, width, height, opacity, blend, box left, box top, box width, box height, box corner radius]} of every
+stock video on screen that frame (the first four are the video itself, which a style may make bigger than its box).
 
 usage: python fx_cam.py <rend dir> <N frames> <port> <layoutW> <layoutH> <fps> <out cam.json>
 """
@@ -41,7 +42,7 @@ async def main():
               const fr=pv.frame.getBoundingClientRect(), st={};
               Object.keys(pv.byK).forEach(k=>{ const d=pv.byK[k], vb=d.querySelector('video.brollV'); if(!vb) return;
                 const ds=getComputedStyle(d); if(ds.display==='none'||ds.visibility==='hidden') return; const r=vb.getBoundingClientRect(); if(r.width<1) return;
-                st[k]=[r.left-fr.left, r.top-fr.top, r.width, r.height, +ds.opacity, ds.mixBlendMode]; });
+                const bx=d.getBoundingClientRect(); st[k]=[r.left-fr.left, r.top-fr.top, r.width, r.height, +ds.opacity, ds.mixBlendMode, bx.left-fr.left, bx.top-fr.top, bx.width, bx.height, parseFloat(ds.borderTopLeftRadius)||0]; });
               return [cs.transform, cs.transformOrigin, cs.filter, sc ? +getComputedStyle(sc).opacity : 0, v.offsetWidth, v.offsetHeight, fr.width, st];
             }""", [k / FPS + 1e-4, dt, k == 0])
             m = re.findall(r'-?[\d.e+-]+', r[0]) if r[0] and r[0] != 'none' else ['1', '0', '0', '1', '0', '0']

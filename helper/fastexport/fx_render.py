@@ -41,8 +41,15 @@ async def main():
               st.textContent='.scenebg.on{display:block!important}'; (root.head||root).appendChild(st); }""")
         if MODE == 'extras':   # what is drawn ON a stock clip (ring, glow, grids), without the video and its tint (those are placed in Premiere)
             await pg.evaluate("""()=>{ const st=document.createElement('style'), root=pv.frame.getRootNode();
-              st.textContent='video.brollV{visibility:hidden!important} .ov .tint{display:none!important}';
-              (root.head||root).appendChild(st); }""")
+              st.textContent='video.brollV{visibility:hidden!important} .ov .tint{display:none!important} .ov[data-panel] .tint{display:block!important}';
+              (root.head||root).appendChild(st);
+              /* a framed panel's tint is drawn here, inside its rounded box; Premiere mixes in linear light, so more alpha */
+              /* the box's own fill (a style may give it one) would cover the video Premiere places underneath */
+              pv.frame.querySelectorAll('.ov[data-k]').forEach(d=>{ if(d.querySelector('video.brollV')) d.style.setProperty('background','transparent','important'); });
+              pv.frame.querySelectorAll('.ov[data-k]').forEach(d=>{ const p=(d.style.cssText||'').replace(/ /g,'');
+                if(!/(^|;)(left|top|width|height|right|bottom):/.test(p) || p.includes('inset:0')) return; d.setAttribute('data-panel','1');
+                d.querySelectorAll('.tint').forEach(t=>{ const m=/rgba?\\(([^)]+)\\)/.exec(getComputedStyle(t).backgroundColor); if(!m) return; const c=m[1].split(',').map(Number), a=c.length>3?c[3]:1;
+                  t.style.background='rgba('+c[0]+','+c[1]+','+c[2]+','+(1-Math.pow(1-a,1.96)).toFixed(4)+')'; }); }); }""")
         await pg.evaluate("""async(mode)=>{ const s=await (await fetch('seq.json')).json(); const grp={};
            s.beats.forEach(b=>b.els.forEach((e,i)=>{ grp[b.id+':'+i]= e.broll?'broll': e.ownLayer?'bgown': e.bg?'plate':'gfx'; }));
            pv.frame.querySelectorAll('.ov[data-k]').forEach(d=>{ if(grp[d.dataset.k]!==(mode==='extras'?'broll':mode)) d.style.display='none'; }); }""", MODE)

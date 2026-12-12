@@ -17,6 +17,7 @@ Anything it cannot do the same way as the Studio (a stock clip with a tint / gra
 darkening or grayscale on the camera) is listed in `needs_claude`, so the helper can hand only that to Claude.
 """
 import json, math, os, re, shutil, socket, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -177,6 +178,55 @@ def active_frames(s, group, N, fps):
             z = min(N - 1, int(math.ceil(float(e.get('out', 0)) * fps)) + 1)
             fr.update(range(a, z + 1))
     return sorted(fr)
+
+
+def stock_backdrops_under(s):
+    """what the Studio draws BEHIND the stock (a split-screen backdrop) must sit under the stock in Premiere too: an element that
+    comes before every stock clip it shares the screen with goes to the Background layer. Without this it covered the video."""
+    els = [e for b in s.get('beats', []) for e in b.get('els', [])]
+    stock = [(i, float(e.get('in', 0)), float(e.get('out', 0))) for i, e in enumerate(els) if e.get('broll') and not e.get('off')]
+    for i, e in enumerate(els):
+        if e.get('broll') or e.get('bg') or e.get('ownLayer') or e.get('off'):
+            continue
+        same = [j for j, a, z in stock if a < float(e.get('out', 0)) and z > float(e.get('in', 0))]
+        if same and i < min(same):
+            e['bg'] = True
+
+
+def round_corners(work, items, cam, fps, N, LW, DSF):
+    """a panel's rounded corners: Premiere's crop is square, so the Background's own pixels are laid back over the four corners
+    (in the Stock Extras frames, under the panel's ring)."""
+    from PIL import Image, ImageDraw
+    jobs = {}
+    for it in items:
+        k = it['k']
+        for f in range(max(0, int(round(float(it['e']['in']) * fps))), min(N, int(round(float(it['e']['out']) * fps)))):
+            v = cam[f].get('st', {}).get(k)
+            if v and v[10] > 0.5:
+                jobs.setdefault(f, []).append(v[6:11])
+
+    def one(f):
+        back, top = work / 'out_plate' / f'g_{f:04d}.png', work / 'out_extras' / f'g_{f:04d}.png'
+        if not back.exists() or not top.exists():
+            return
+        under, over = Image.open(back).convert('RGBA'), Image.open(top).convert('RGBA')
+        base = Image.new('RGBA', over.size, (0, 0, 0, 0))
+        for l, t, w, h, r in jobs[f]:
+            box = (int(round(l * DSF)), int(round(t * DSF)), int(round((l + w) * DSF)), int(round((t + h) * DSF)))
+            bw, bh, rr = box[2] - box[0], box[3] - box[1], int(round(r * DSF))
+            if bw < 2 or bh < 2:
+                continue
+            mask = Image.new('L', (bw * 2, bh * 2), 255)   # drawn at 2x, then shrunk: smooth edge
+            ImageDraw.Draw(mask).rounded_rectangle((0, 0, bw * 2 - 1, bh * 2 - 1), radius=rr * 2, fill=0)
+            mask = mask.resize((bw, bh), Image.LANCZOS)
+            piece = under.crop(box)
+            piece.putalpha(Image.composite(piece.getchannel('A'), Image.new('L', (bw, bh), 0), mask))
+            base.alpha_composite(piece, (box[0], box[1]))
+        base.alpha_composite(over)
+        base.save(top, compress_level=1)
+
+    with ThreadPoolExecutor(8) as ex:
+        list(ex.map(one, sorted(jobs)))
 
 
 def broll_items(s):
@@ -353,6 +403,7 @@ def main():
     rend = work / 'rend'
     if work.exists():
         shutil.rmtree(work, ignore_errors=True)
+    stock_backdrops_under(s)
     prepare(P, s, rend, find_repo(), LW)
     dst = (work / 'final') if no_place else (root / 'Assets' / 'AI render')
     dst.mkdir(parents=True, exist_ok=True)
@@ -423,6 +474,8 @@ def main():
             done = sum(len(list((work / f'out_{g}').glob('g_*.png'))) for g in groups if (work / f'out_{g}').exists())
             prog(18 + int(50 * done / max(1, total)), f'Rendered {done}/{total} frames')
             time.sleep(3)
+        if 'extras' in groups and 'plate' in groups:
+            round_corners(work, [it for it in broll_items(s) if is_panel(it['e'])], cam, fps, N, LW, DSF)
         for g, frs in groups.items():
             outd = work / f'out_{g}'
             miss = [f for f in frs if not (outd / f'g_{f:04d}.png').exists()]
@@ -504,7 +557,7 @@ def main():
         for fi in range(fa, min(fb, N)):
             v = smp.get(fi) or last or next(iter(smp.values()))
             last = v
-            l, t, w, h, op, bm = v
+            l, t, w, h, op, bm = v[:6]
             if bm == 'screen':
                 blend = 'screen'
             cov = max(w / sw, h / sh)
@@ -513,11 +566,13 @@ def main():
             trows.append((w / LW * 100, cx, cy))
         crop = None
         if panel:   # framed panel: the scaled frame is bigger than the box (object-fit cover + overflow hidden): Motion crop to the box
-            l, t, w, h = smp[min(smp)][:4]
+            on = sorted(smp)
+            l, t, w, h, _, _, bl, bt, bw, bh = smp[on[len(on) // 2]][:10]   # mid clip: past any entrance animation
             cov = max(w / sw, h / sh)
             dw, dh = sw * cov, sh * cov
-            crop = [round(max(0, (dw - w) / 2 / dw * 100), 3), round(max(0, (dh - h) / 2 / dh * 100), 3)]
-            crop = [crop[0], crop[1], crop[0], crop[1]]
+            x0, y0 = l + (w - dw) / 2, t + (h - dh) / 2                     # where the whole picture would lie
+            left, top_, right, bottom = max(l, bl), max(t, bt), min(l + w, bl + bw), min(t + h, bt + bh)   # what shows: inside the video AND the box
+            crop = [round(max(0, v_) * 100, 3) for v_ in ((left - x0) / dw, (top_ - y0) / dh, (x0 + dw - right) / dw, (y0 + dh - bottom) / dh)]
         keep = simplify(rows, (0.03, 0.25 / W, 0.25 / H, 0.3))
         keys = [[f2, round(rows[f2][0], 4), round(rows[f2][1], 6), round(rows[f2][2], 6), round(rows[f2][3], 2)] for f2 in keep]
         css = x.get('css') or ''
@@ -530,9 +585,7 @@ def main():
         tint = None
         tm_ = TINT.findall(html)
         rest = TINT.sub('', html).strip()
-        if tm_ and panel:
-            needs.append(f"stock {k} “{nm}”: a tint on a framed panel (not placed)")
-        elif tm_:
+        if tm_ and not panel:   # a panel's tint is drawn in the Stock Extras layer
             col = tm_[0][1:]
             a_css = int(col[6:8], 16) / 255 if len(col) == 8 else 1.0
             a_png = 1 - (1 - a_css) ** 1.96  # sequence composites in linear light (measured 9 Dec)
