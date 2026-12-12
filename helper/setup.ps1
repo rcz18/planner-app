@@ -74,8 +74,9 @@ Ok "Claude Code: $claude"
 $v = [DateTimeOffset]::Now.ToUnixTimeSeconds()
 Invoke-WebRequest "$base/helper.js?v=$v" -OutFile (Join-Path $dir 'helper.js') -UseBasicParsing
 New-Item -ItemType Directory -Force (Join-Path $dir 'fastexport') | Out-Null
-foreach ($f in 'export_fast.py','fx_cam.py','fx_render.py','place.jsx','place_more.py','place_more.jsx') { Invoke-WebRequest "$base/fastexport/$f`?v=$v" -OutFile (Join-Path $dir "fastexport\$f") -UseBasicParsing }   # Fast Export (no Claude)
+foreach ($f in 'export_fast.py','fx_cam.py','fx_render.py','place.jsx','place_more.py','place_more.jsx','smooth_glow.py') { Invoke-WebRequest "$base/fastexport/$f`?v=$v" -OutFile (Join-Path $dir "fastexport\$f") -UseBasicParsing }   # Fast Export (no Claude)
 Invoke-WebRequest "$base/stock_dl.py?v=$v" -OutFile (Join-Path $dir 'stock_dl.py') -UseBasicParsing   # Approve Stock Footage downloader (needs Python + playwright)
+Invoke-WebRequest "$base/focus.py?v=$v" -OutFile (Join-Path $dir 'focus.py') -UseBasicParsing   # focused Revise: only the commented beats
 $skillDir = Join-Path $env:USERPROFILE '.claude\skills\planner'
 New-Item -ItemType Directory -Force -Path $skillDir | Out-Null
 Invoke-WebRequest "$base/SKILL.md?v=$v" -OutFile (Join-Path $skillDir 'SKILL.md') -UseBasicParsing

@@ -2,7 +2,7 @@
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export const KIND = { revise: 'Revise', 'revise-all': 'Apply all changes', 'apply all changes': 'Apply all changes', ideas: 'Suggestions', suggest: 'Looks', apply: 'Apply', export: 'Export', new: 'New sequence', brand: 'Brand' };
 export const kindName = k => KIND[k] || (k ? k[0].toUpperCase() + k.slice(1) : 'Request');
-const MODEL = { 'claude-opus-5-5': 'Opus 5.5', 'claude-fable-5-2': 'Fable 5.2' }, EFFORT = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra', max: 'Max' };
+const MODEL = { 'claude-opus-5-5': 'Opus 5.5', 'claude-fable-5-2': 'Fable 5.2', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5' }, EFFORT = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra', max: 'Max' };
 const ccOf = j => j.model || j.effort ? ' · ' + [MODEL[j.model] || j.model, EFFORT[j.effort] || j.effort].filter(Boolean).join(' ') : '';
 const ago = iso => { if (!iso) return ''; const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)); return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + String(s % 60).padStart(2, '0') + 's'; };
 const clock = iso => iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';

@@ -1,6 +1,6 @@
 """Preview Studio FAST EXPORT: render one part (P1, P2, …) and put it in Premiere with no Claude.
 
-usage: python export_fast.py <project .planner> <part, e.g. P1> [--request-at <ISO>] [--chunks 6] [--no-place]
+usage: python export_fast.py <project .planner> <part, e.g. P1> [--request-at <ISO>] [--chunks 8] [--no-place] [--local]
 
 What it does (prints JSON lines: progress / done / needs_claude / error):
   1. size  : the Premiere sequence's size (read-only Claude Apply job), else the A-roll's, never smaller than the A-roll
@@ -9,6 +9,8 @@ What it does (prints JSON lines: progress / done / needs_claude / error):
   3. layers: Graphics / Behind-speaker / Background layers rendered in Chrome at the sequence size, ONLY the frames where
              they have something on screen (empty frames are copied as blank), all Chrome windows at once, smooth_glow
   4. stock : the originals from Approve Stock (Downloads/_stock_map.json), never downloaded here
+--local (the Export arrow's "Local"): no Claude at all. Scene backgrounds are rendered too, the parts that need a person cutout get a
+ROTO marker and a free track for the user's own roto, what Local cannot do is only listed, and your unsent notes / edits are kept.
   5. place : one Claude Apply job: removes this part's old layers, places adjustment layer, stock, layers (split at the
              A-roll cuts), checks them, writes the result
 Anything it cannot do the same way as the Studio (a stock clip with a tint / grayscale / box / animation, blur or
@@ -18,7 +20,6 @@ import json, math, os, re, shutil, socket, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TOOLS_CANDIDATES = [Path(r'J:\My Drive\Video Production\_tools'), Path.home() / 'Google Drive' / 'My Drive' / 'Video Production' / '_tools']
 REPO_CANDIDATES = [Path.home() / 'planner-app-src' / 'repo']
 ADJ_ITEM = 'Claude Camera Adjustment'
 
@@ -54,13 +55,6 @@ def probe(f):
 def project_root(planner):
     d = planner.parent
     return d.parent if d.name.lower() in ('planner app', 'projectfiles') else d
-
-
-def find_tools():
-    for t in TOOLS_CANDIDATES:
-        if (t / 'smooth_glow.py').is_file():
-            return t
-    raise RuntimeError('smooth_glow.py not found (Video Production/_tools)')
 
 
 def find_repo():
@@ -203,6 +197,14 @@ def broll_items(s):
     return out
 
 
+TINT = re.compile(r'<div class="tint" style="background:\s*(#[0-9a-fA-F]{6,8})\s*;?"\s*>\s*</div>')
+
+
+def is_panel(e):
+    pos = (e.get('pos') or '').replace(' ', '')
+    return bool(re.search(r'(^|;)(left|top|width|height|right|bottom):', pos)) and 'inset:0' not in pos
+
+
 def stock_id(url):
     m = re.search(r'elements\.envato\.com/(?:[^?#]*/)?[^/?#]+-([A-Z0-9]{6,8})(?:[/?#]|$)', (url or '') + '/')
     if m:
@@ -234,7 +236,11 @@ def simplify(vals, tol):
     return sorted(keep)
 
 
-def cam_keys(cam, LW, LH, W, H):
+def cam_keys(cam, LW, LH, W, H, fps):
+    """the camera as TWO keys per zoom / pan (Premiere eases between them, see place.jsx):
+    a move the Studio animates keeps its own start and end; a jump between two levels becomes a short eased move
+    (except into or out of a split layout, which stays a cut);
+    a part that ends zoomed eases back to full frame."""
     k = W / LW
     ax, ay = LW / 2, LH / 2
     vals = []
@@ -243,9 +249,51 @@ def cam_keys(cam, LW, LH, W, H):
         px = s * ax + (1 - s) * c['ox'] + c['x']
         py = s * ay + (1 - s) * c['oy'] + c['y']
         vals.append((s * 100, px * k / W, py * k / H))
-    idle = all(abs(v[0] - 100) < 0.01 and abs(v[1] - 0.5) < 1e-5 and abs(v[2] - 0.5) < 1e-5 for v in vals)
-    keep = simplify(vals, (0.03, 0.25 / W, 0.25 / H))
-    return idle, [[f, round(vals[f][0], 4), round(vals[f][1], 6), round(vals[f][2], 6)] for f in keep]
+    tol = (0.05, 0.5 / W, 0.5 / H)
+    full = (100.0, 0.5, 0.5)
+
+    def differs(a, b):
+        return any(abs(a[i] - b[i]) > tol[i] for i in range(3))
+
+    def bare(v):   # the picture does not fill the screen (moved aside for a split layout)
+        return any(c - v[0] / 200 > 0.002 or c + v[0] / 200 < 0.998 for c in v[1:])
+
+    idle = not any(differs(v, full) for v in vals)
+    if idle:
+        return True, []
+    N, short = len(vals), max(2, int(round(0.4 * fps)))
+    seq = [full] + vals                      # seq[f + 1] is frame f; frame -1 is full frame
+    changes = [f for f in range(N) if differs(seq[f + 1], seq[f])]
+    runs = []                                # consecutive changing frames belong to one move
+    for f in changes:
+        turn = False
+        if runs and f == runs[-1][1] + 1 and f - 1 > 0:
+            d0, d1 = seq[f][0] - seq[f - 1][0], seq[f + 1][0] - seq[f][0]
+            turn = d0 * d1 < -1e-6           # zoom in then straight out: two moves
+        if runs and f == runs[-1][1] + 1 and not turn:
+            runs[-1][1] = f
+        else:
+            runs.append([f, f])
+    keys = {}
+    for n, (a, b) in enumerate(runs):
+        before, after = seq[a], seq[b + 1]
+        nxt = runs[n + 1][0] if n + 1 < len(runs) else N - 1
+        if a == b and (bare(before) or bare(after)):
+            start, end = max(0, a - 1), a    # into / out of a split layout: a slide would show black or half a face, so cut
+        elif a == b:                         # a jump: ease over 0.4 s from where the Studio jumps
+            start, end = a, min(a + short, max(a + 1, nxt))
+        else:
+            start, end = max(0, a - 1), b
+        end = min(end, N - 1)
+        keys[start], keys[end] = before, after
+    last = vals[-1]
+    if differs(last, full):
+        start = max(max(keys), N - 1 - short)
+        if start < N - 1:
+            keys[start], keys[N - 1] = last, full
+    if 0 not in keys:
+        keys[0] = full if 0 in changes else vals[0]
+    return False, [[f, round(v[0], 4), round(v[1], 6), round(v[2], 6)] for f, v in sorted(keys.items())]
 
 
 # ------------------------------------------------------------------ main
@@ -254,8 +302,9 @@ def main():
     planner = Path(a[0]).resolve()
     part = a[1]
     req_at = a[a.index('--request-at') + 1] if '--request-at' in a else None
-    chunks = int(a[a.index('--chunks') + 1]) if '--chunks' in a else 6
+    chunks = int(a[a.index('--chunks') + 1]) if '--chunks' in a else 8   # measured: 8 is fastest on a 3080 Ti, 12 drew wrong frames
     no_place = '--no-place' in a
+    local = '--local' in a
     P = json.loads(planner.read_text(encoding='utf-8'))
     s = next((x for x in P['sequences'] if str(x.get('name') or x['id']).lower() == part.lower() or str(x['id']).lower() == part.lower()), None)
     if not s:
@@ -314,7 +363,7 @@ def main():
     camf = work / 'cam.json'
     subprocess.run([sys.executable, str(HERE / 'fx_cam.py'), str(rend), str(N), str(free_port(9300)), str(LW), str(LH), str(fps), str(camf)], check=True, capture_output=True, text=True)
     cam = json.loads(camf.read_text())
-    idle, ckeys = cam_keys(cam, LW, LH, W, H)
+    idle, ckeys = cam_keys(cam, LW, LH, W, H, fps)
     if any(c['blur'] > 0.01 for c in cam):
         needs.append('camera blur (add Gaussian Blur keys on the Claude camera adjustment layer)')
     if any(c['scrim'] > 0.01 for c in cam):
@@ -324,12 +373,34 @@ def main():
 
     # 4. layers
     groups = {g: active_frames(s, g, N, fps) for g in ('gfx', 'plate', 'bgown')}
+    ex = set()   # Stock Extras: what the Studio draws ON a stock clip besides the video and its tint (panel ring/glow, grids, text)
+    for it in broll_items(s):
+        e = it['e']
+        if is_panel(e) or TINT.sub('', e.get('html') or '').strip():
+            ex.update(range(max(0, int(float(e['in']) * fps) - 1), min(N, int(math.ceil(float(e['out']) * fps)) + 1)))
+    groups['extras'] = sorted(ex)
     groups = {g: f for g, f in groups.items() if f}
-    if 'plate' in groups:
-        needs.append('behind-the-speaker layer (needs the roto cutout): not rendered here')
+    scenes = [b for b in s.get('beats', []) if isinstance(b.get('scene'), dict)]
+    roto = []
+    if local and scenes:   # the scene's replacement background goes in the plate layer; the speaker cutout on top of it is the user's
+        fr = set(groups.get('plate', []))
+        for b in scenes:
+            sc = b['scene']
+            fa, fb = max(0, int(round(float(sc['t0']) * fps))), min(N, int(round(float(sc['t1']) * fps)))
+            fr.update(range(fa, fb))
+            if sc.get('person') is not False and fb > fa:
+                roto.append({'beat': str(b.get('id')), 'a': round(at + fa / fps, 4), 'b': round(at + fb / fps, 4), 'fa': fa, 'fb': fb})
+        if fr:
+            groups['plate'] = sorted(fr)
+    elif 'plate' in groups and any(b.get('scene') and (b['scene'] or {}).get('person') is not False for b in s.get('beats', [])):
+        needs.append('behind-the-speaker layer with a person cutout (roto scene): not rendered here')
         groups.pop('plate')
-    names = {'gfx': 'Graphics', 'plate': 'Behind Speaker', 'bgown': 'Background'}
+    names = {'gfx': 'Graphics', 'plate': 'Background', 'bgown': 'Background 2', 'extras': 'Stock Extras'}
     prefix = re.split(r'\s+-\s+', P.get('name') or 'Project')[0].strip()
+    for r in roto:
+        cs = cam[r['fa']:r['fb']]
+        if any(abs(c['s'] - cs[0]['s']) > 0.001 or abs(c['x'] - cs[0]['x']) > 0.5 or abs(c['y'] - cs[0]['y']) > 0.5 for c in cs) or any(abs(c['s'] - 1) > 0.001 for c in cs[:1]):
+            needs.append(f"roto {r['beat']}: may zoom ang camera dito, i-copy ang Transform ng \u201cClaude - Camera\u201d layer sa roto clip mo")
     files = {}
     if groups:
         total = sum(len(f) for f in groups.values())
@@ -346,7 +417,7 @@ def main():
                 ff = work / f'frames_{g}_{i}.json'
                 ff.write_text(json.dumps(part_frames))
                 log = open(work / f'log_{g}_{i}.txt', 'w')
-                procs.append((g, part_frames, subprocess.Popen([sys.executable, str(HERE / 'fx_render.py'), str(rend), g, str(outd), str(ff), str(port), str(LW), str(LH), str(DSF), str(fps)], stdout=log, stderr=subprocess.STDOUT)))
+                procs.append((g, part_frames, subprocess.Popen([sys.executable, str(HERE / 'fx_render.py'), str(rend), g, str(outd), str(ff), str(port), str(LW), str(LH), str(DSF), str(fps)] + (['scene'] if local and scenes and g == 'plate' else []), stdout=log, stderr=subprocess.STDOUT)))
                 port = free_port(port + 1)
         while any(p.poll() is None for _, _, p in procs):
             done = sum(len(list((work / f'out_{g}').glob('g_*.png'))) for g in groups if (work / f'out_{g}').exists())
@@ -365,29 +436,37 @@ def main():
                     shutil.copy(blank, outd / f'g_{f:04d}.png')
         prog(70, 'Smoothing glows (smooth_glow)')
         status(planner, P, seqn, 70, 'Fast export: smooth_glow')
-        tools = find_tools()
-        sp, local = [], {}
+        sp, outs = [], {}
         (work / 'enc').mkdir(exist_ok=True)
         for g in groups:   # encode on the local disk (writing straight to Google Drive ran at ~4 MB/s), copy once at the end
-            local[g] = work / 'enc' / f'{prefix} {seqn} Claude - {names[g]}.mov'
-            sp.append(subprocess.Popen([sys.executable, str(tools / 'smooth_glow.py'), 'gfx', str(work / f'out_{g}' / 'g_%04d.png'), str(local[g]), f'{fps:g}'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
+            outs[g] = work / 'enc' / f'{prefix} {seqn} Claude - {names[g]}.mov'
+            sp.append(subprocess.Popen([sys.executable, str(HERE / 'smooth_glow.py'), str(work / f'out_{g}' / 'g_%04d.png'), str(outs[g]), f'{fps:g}'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
         t_sg = time.time()
         while any(p.poll() is None for p in sp):
-            mb = sum(f.stat().st_size for f in local.values() if f.exists()) / 1e6
+            mb = sum(f.stat().st_size for f in outs.values() if f.exists()) / 1e6
             prog(70, f'Smoothing glows (smooth_glow): {int(time.time() - t_sg)} s, {mb:.0f} MB written')
             time.sleep(4)
         for p in sp:
             o = p.communicate()[0]
             if p.returncode:
                 raise RuntimeError('smooth_glow failed: ' + o[-400:])
-        for g, f in local.items():
+        for g, f in outs.items():
             w2, h2 = probe(f)
             if (w2, h2) != (W, H):
                 raise RuntimeError(f'{f.name} is {w2}x{h2}, not {W}x{H}')
             files[g] = dst / f.name
             if files[g] != f:
                 prog(80, f'Copying {f.name} ({f.stat().st_size / 1e6:.0f} MB) to {dst.name}')
-                shutil.copyfile(f, files[g])
+                n = 2
+                while True:   # Premiere keeps the last export's file open: a re-export then takes the next free name
+                    try:
+                        shutil.copyfile(f, files[g])
+                        break
+                    except PermissionError:
+                        if n > 40:
+                            raise
+                        files[g] = dst / f'{f.stem} {n}{f.suffix}'
+                        n += 1
 
     # 5. stock
     M = {}
@@ -397,7 +476,6 @@ def main():
         pass
     stock = []
     kpx = W / LW
-    TINT = re.compile(r'<div class="tint" style="background:\s*(#[0-9a-fA-F]{6,8})\s*;?"\s*>\s*</div>')
     for it in broll_items(s):
         e, x, k = it['e'], it['x'], it['k']
         nm = x.get('name') or k
@@ -407,10 +485,7 @@ def main():
         if not f or not f.is_file():
             needs.append(f"stock {k} “{nm}” is not in Downloads yet (press Approve Stock on {seqn})")
             continue
-        pos = (e.get('pos') or '').replace(' ', '')
-        if re.search(r'(^|;)(left|top|width|height|right|bottom):', pos) and 'inset:0' not in pos:
-            needs.append(f"stock {k} “{nm}” is a framed panel ({pos[:40]}…): not placed, Claude places it with Motion crop + the panel ring")
-            continue
+        panel = is_panel(e)
         fa, fb = int(round(float(e['in']) * fps)), int(round(float(e['out']) * fps))
         smp = {}
         for fi in range(fa, min(fb, N)):
@@ -436,6 +511,13 @@ def main():
             cx, cy = (l + w / 2) / LW, (t + h / 2) / LH
             rows.append((cov * kpx * 100, cx, cy, op * 100))
             trows.append((w / LW * 100, cx, cy))
+        crop = None
+        if panel:   # framed panel: the scaled frame is bigger than the box (object-fit cover + overflow hidden): Motion crop to the box
+            l, t, w, h = smp[min(smp)][:4]
+            cov = max(w / sw, h / sh)
+            dw, dh = sw * cov, sh * cov
+            crop = [round(max(0, (dw - w) / 2 / dw * 100), 3), round(max(0, (dh - h) / 2 / dh * 100), 3)]
+            crop = [crop[0], crop[1], crop[0], crop[1]]
         keep = simplify(rows, (0.03, 0.25 / W, 0.25 / H, 0.3))
         keys = [[f2, round(rows[f2][0], 4), round(rows[f2][1], 6), round(rows[f2][2], 6), round(rows[f2][3], 2)] for f2 in keep]
         css = x.get('css') or ''
@@ -448,26 +530,28 @@ def main():
         tint = None
         tm_ = TINT.findall(html)
         rest = TINT.sub('', html).strip()
-        if rest:
-            needs.append(f"stock {k} “{nm}”: extra graphics on the stock not placed ({re.sub('<[^>]+>', ' ', rest)[:50].strip() or rest[:50]})")
-        if tm_:
+        if tm_ and panel:
+            needs.append(f"stock {k} “{nm}”: a tint on a framed panel (not placed)")
+        elif tm_:
             col = tm_[0][1:]
             a_css = int(col[6:8], 16) / 255 if len(col) == 8 else 1.0
             a_png = 1 - (1 - a_css) ** 1.96  # sequence composites in linear light (measured 9 Dec)
             tf = dst / f'{prefix} {seqn} Claude - Tint {col[:6]}{int(round(a_css * 100)):02d}.png'
-            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c=0x{col[:6]}@{a_png:.4f}:s={W}x{H},format=rgba', '-frames:v', '1', str(tf)], check=True)
+            if probe(tf) != (W, H):   # the same tint from an earlier export is reused (Premiere holds the file)
+                subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=c=0x{col[:6]}@{a_png:.4f}:s={W}x{H},format=rgba', '-frames:v', '1', str(tf)], check=True)
             tk = simplify(trows, (0.03, 0.25 / W, 0.25 / H))
             tint = {'file': str(tf).replace(chr(92), '/'), 'keys': [[f2, round(trows[f2][0], 4), round(trows[f2][1], 6), round(trows[f2][2], 6)] for f2 in tk]}
         a_s = round(at + fa / fps, 4)
         stock.append({'k': k, 'file': str(f).replace(chr(92), '/'), 'a': a_s, 'b': round(at + min(fb, N) / fps, 4), 'in': float(x.get('at') or 0),
-                      'keys': keys, 'blend': blend, 'gray': gray, 'tint': tint})
+                      'keys': keys, 'blend': blend, 'gray': gray, 'tint': tint, 'crop': crop})
 
     cuts = [c for c in ((s.get('media') or {}).get('cuts') or []) if isinstance(c, list)]
     bounds = sorted({round(float(c[1]), 4) for c in cuts if 0 < float(c[1]) < dur - 1e-3}) if cuts else []
-    plan = {'seq': pseq, 'at': at, 'dur': dur, 'fps': fps, 'W': W, 'H': H, 'adjItem': ADJ_ITEM, 'adjName': f'{prefix} {seqn} Claude - Camera',
+    plan = {'local': local, 'seq': pseq, 'at': at, 'dur': dur, 'fps': fps, 'W': W, 'H': H, 'adjItem': ADJ_ITEM, 'adjName': f'{prefix} {seqn} Claude - Camera',
             'idle': idle, 'keys': ckeys, 'cuts': [round(at + b, 4) for b in bounds],
             'layers': [{'g': g, 'file': str(f).replace('\\', '/'), 'name': f.name} for g, f in files.items()],
-            'stock': stock, 'adjTemplate': str(HERE / 'adjustment_template.prproj').replace(chr(92), '/') if (HERE / 'adjustment_template.prproj').is_file() else '', 'old': [f'{prefix} {seqn} Claude - Camera.mov', f'{prefix} {seqn} Claude - Stock Tint.png']}
+            'stock': stock, 'roto': roto, 'part': seqn,
+            'adjTemplate': str(HERE / 'adjustment_template.prproj').replace(chr(92), '/') if (HERE / 'adjustment_template.prproj').is_file() else '', 'old': [f'{prefix} {seqn} Claude - Camera.mov', f'{prefix} {seqn} Claude - Stock Tint.png']}
     (work / 'plan.json').write_text(json.dumps(plan, indent=1))
     if no_place:
         say(type='done', placed=False, work=str(work), keys=len(ckeys), stock=len(stock), needs=needs, seconds=round(time.time() - t_start))
@@ -480,6 +564,8 @@ def main():
     if r is None:
         raise RuntimeError('Premiere did not answer the place job (it stays queued in _apply and runs when the Claude Apply panel opens)')
     (work / 'place_result.txt').write_text(r, encoding='utf-8')
+    if 'NO_ADJ' in r:
+        needs.append('walang adjustment layer sa Premiere project na ito, kaya walang zoom: gumawa ng isa (File > New > Adjustment Layer) at i-export ulit')
     if 'ERROR' in r or 'NEED_ADJ' in r:
         raise RuntimeError('Premiere: ' + ' / '.join(l for l in r.splitlines() if 'ERROR' in l or 'NEED_ADJ' in l)[:400])
 
@@ -493,8 +579,9 @@ def main():
     for x in J['sequences']:
         if x['id'] == s['id']:
             ap = (x.get('review') or {}).get('approved')
-            x['review'] = {'approved': ap} if ap is not None else {}
-            x['timeline'] = {}
+            if not local:   # Local renders the saved plan only: unsent notes and edits stay for the next Revise
+                x['review'] = {'approved': ap} if ap is not None else {}
+                x['timeline'] = {}
     if req_at and J.get('request') and J['request'].get('at') == req_at:
         J['request']['handled'] = True
     J['savedAt'] = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime())
@@ -502,7 +589,12 @@ def main():
     secs = round(time.time() - t_start)
     msg = f'{seqn} in Premiere ({W}x{H}) in {secs // 60}m {secs % 60}s: camera = adjustment layer ({len(ckeys)} keys), ' + \
           ', '.join(n['name'].split(' - ')[-1].replace('.mov', '') for n in plan['layers']) + (f', {len(stock)} stock' if stock else '')
-    status(planner, P, seqn, 100 if not needs else 90, msg if not needs else msg + ' · Claude finishes: ' + '; '.join(needs), 'done' if not needs else 'working')
+    if roto:
+        msg += f', {len(roto)} ROTO marker' + ('s' if len(roto) > 1 else '')
+    if local:
+        status(planner, P, seqn, 100, msg + (' \u00b7 Hindi kinaya ng Local: ' + '; '.join(needs) if needs else ''), 'done')
+    else:
+        status(planner, P, seqn, 100 if not needs else 90, msg if not needs else msg + ' \u00b7 Claude finishes: ' + '; '.join(needs), 'done' if not needs else 'working')
     say(type='needs_claude' if needs else 'done', step=msg, needs=needs, result=r[-3000:], seconds=secs, work=str(work))
 
 

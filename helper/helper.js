@@ -5,7 +5,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), fsp = fs.promises, path = require('path'), os = require('os'), { spawn, spawnSync } = require('child_process');
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';   /* 1.7.0: Export "Local": no Claude at all, any hook or part */
 const DIR = __dirname;
 const CFG_FILE = path.join(DIR, 'config.json');
 let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8').replace(/^\uFEFF/, '')); } catch (e) {}
@@ -119,7 +119,7 @@ function effortOk(claude) {   // older Claude Code has no --effort: ask its --he
   try { const r = spawnSync(claude, ['--help'], { encoding: 'utf8', timeout: 30000, windowsHide: true, shell: /\.(cmd|bat)$/i.test(claude) }); ok = /--effort\b/.test(String(r.stdout || '') + String(r.stderr || '')); } catch (e) {}
   effortCheck = { at: Date.now(), ok }; log('claude --effort', ok ? 'supported' : 'not supported (update Claude Code to use it)'); return ok;
 }
-const pub = j => j && { id: j.id, seq: j.seq, kind: j.kind, beat: j.beat, command: j.command, model: j.model || '', effort: j.effort || '', file: path.basename(j.file || ''), state: j.state, step: j.step, pct: j.pct, steps: j.steps.slice(-8),
+const pub = j => j && { id: j.id, local: !!j.local, seq: j.seq, kind: j.kind, beat: j.beat, command: j.command, model: j.model || '', effort: j.effort || '', file: path.basename(j.file || ''), state: j.state, step: j.step, pct: j.pct, steps: j.steps.slice(-8),
   queuedAt: j.queuedAt, started: j.started, ended: j.ended, result: j.result };
 function snapshot() { return { job: pub(job && job.state === 'running' ? job : job), running: !!child, queue: queue.map(pub), history: history.slice(0, 15).map(pub), helper: VERSION }; }
 async function readStatusPct(j) {   // the % Claude writes into planner-status.json (if any)
@@ -129,19 +129,20 @@ async function readStatusPct(j) {   // the % Claude writes into planner-status.j
   }
   return 0;
 }
-async function enqueue({ file, project, command, request, model, effort }) {
+async function enqueue({ file, project, command, request, model, effort, local }) {
+  const isLocal = local === true && /^\/planner\s+export\s/i.test(command || '');
   if (!/^\/planner(\s+[\w .,#&()'-]{1,80})?$/.test(command || '')) throw Object.assign(new Error('Only /planner requests can be run.'), { code: 400 });
   if (!/\.planner$/i.test(file || '') || /[\\/]/.test(file)) throw Object.assign(new Error('Bad project file name.'), { code: 400 });
-  if (!findClaude()) throw Object.assign(new Error('Claude Code is not installed on this computer. Run the Planner Helper setup again.'), { code: 412 });
+  if (!isLocal && !findClaude()) throw Object.assign(new Error('Claude Code is not installed on this computer. Run the Planner Helper setup again.'), { code: 412 });
   const loc = locate(file, project);
   const pf = loc.state === 'found' ? loc.path : await Promise.race([loc.promise, new Promise(r => setTimeout(() => r(undefined), 15000))]);
   if (pf === null) throw Object.assign(new Error(`Could not find "${file}" in ${roots().join(' or ')}. Move it into one of those folders, or run the Planner Helper setup again and pick its folder.`), { code: 404 });
   const rq = request && typeof request === 'object' ? request : null;
   const jm = pickModel(model || (rq && rq.model)), je = pickEffort(effort || (rq && rq.effort));
   const same = queue.find(q => (pf ? q.file === pf : q.name === file) && q.command === command);
-  if (same) { if (jm) same.model = jm; if (je) same.effort = je; if (rq) same.request = rq; return { id: same.id, file: pf, position: queue.indexOf(same) + 1 + (child ? 1 : 0), queued: true }; }
+  if (same) { if (jm) same.model = jm; if (je) same.effort = je; if (rq) same.request = rq; same.local = isLocal; return { id: same.id, file: pf, position: queue.indexOf(same) + 1 + (child ? 1 : 0), queued: true }; }
   const p = parse(command);
-  const j = { id: ++seq, file: pf || null, name: file, ready: pf ? null : loc.promise, command, request: rq, model: jm, effort: je, ...p, state: 'queued', step: pf ? 'Waiting in line' : 'Finding the project file…', pct: 0, steps: [], lines: [], queuedAt: new Date().toISOString(), result: null };
+  const j = { id: ++seq, local: isLocal, file: pf || null, name: file, ready: pf ? null : loc.promise, command, request: rq, model: jm, effort: je, ...p, state: 'queued', step: pf ? 'Waiting in line' : 'Finding the project file…', pct: 0, steps: [], lines: [], queuedAt: new Date().toISOString(), result: null };
   queue.push(j); log('queued', j.id, command, '(' + queue.length + ' waiting)');
   setImmediate(next);
   return { id: j.id, file: pf, position: queue.indexOf(j) + 1 + (child ? 1 : 0), queued: !!child };
@@ -160,9 +161,10 @@ function next() {
   }
   const j = queue.shift(); job = j;
   if (fastOk(j)) return runFast(j);
+  if (j.local) { j.state = 'error'; j.step = 'Local export is missing on this computer (fastexport folder). Run the helper setup again.'; finish(j); return; }
   const claude = findClaude(); if (!claude) { j.state = 'error'; j.step = 'Claude Code is not installed'; finish(j); return; }
   const cwd = projectRoot(j.file);
-  const prompt = `Use the planner skill.\nProject file: ${j.file}\nComputer: ${process.platform === 'darwin' ? 'Mac' : process.platform === 'win32' ? 'Windows PC' : process.platform}\nRequest: ${j.command}\n${j.request ? 'Request details for THIS job (the project file\'s `request` field may already be a newer queued request, so use these): ' + JSON.stringify(j.request).slice(0, 60000) + '\n' : ''}${j.fastNote ? j.fastNote + '\n' : ''}Do the request now, from start to finish, without asking questions. Reply to the user in short, simple Taglish at the end.`;
+  const prompt = `Use the planner skill.\nProject file: ${j.file}\nComputer: ${process.platform === 'darwin' ? 'Mac' : process.platform === 'win32' ? 'Windows PC' : process.platform}\nRequest: ${j.command}\n${j.request ? 'Request details for THIS job (the project file\'s `request` field may already be a newer queued request, so use these): ' + JSON.stringify(j.request).slice(0, 60000) + '\n' : ''}${j.fastNote ? j.fastNote + '\n' : ''}${focusNote(j)}Do the request now, from start to finish, without asking questions. Reply to the user in short, simple Taglish at the end.`;
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits',
     '--allowedTools', 'Read,Write,Edit,MultiEdit,Glob,Grep,Bash,' + (process.platform === 'win32' ? 'PowerShell,' : '') + 'WebFetch,WebSearch,TodoWrite,Skill,Task'];
   let model = cfg.model; try { model = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8').replace(/^\uFEFF/, '')).model; } catch (e) {}   // read fresh, so a fixed config works without a restart
@@ -207,15 +209,17 @@ function next() {
 const FAST_PY = path.join(DIR, 'fastexport', 'export_fast.py');
 function fastOk(j) {
   let on = cfg.fastExport; try { on = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8').replace(/^﻿/, '')).fastExport; } catch (e) {}
+  if (j.local) return !j.fastTried && !!j.seq && fs.existsSync(FAST_PY);
   return on !== false && !j.fastTried && j.kind === 'export' && /^p\d+$/i.test(j.seq || '') && fs.existsSync(FAST_PY);
 }
 function runFast(j) {
   j.fastTried = true;
-  Object.assign(j, { state: 'running', step: 'Fast export (no Claude)…', pct: 2, started: new Date().toISOString() });
+  Object.assign(j, { state: 'running', step: j.local ? 'Local export…' : 'Fast export (no Claude)…', pct: 2, started: new Date().toISOString() });
   const args = ['-u', FAST_PY, j.file, j.seq]; if (j.request && j.request.at) args.push('--request-at', String(j.request.at));
+  if (j.local) args.push('--local');
   log('fast export', j.id, j.seq, j.file);
   try { child = spawn(pythonExe(), args, { cwd: path.dirname(FAST_PY), windowsHide: true }); }
-  catch (e) { child = null; j.fastNote = 'The fast export could not start (' + e.message + '): do the whole export.'; j.state = 'queued'; queue.unshift(j); return setImmediate(next); }
+  catch (e) { child = null; if (j.local) { j.state = 'error'; j.step = 'Local export could not start: ' + e.message; return finish(j); } j.fastNote = 'The fast export could not start (' + e.message + '): do the whole export.'; j.state = 'queued'; queue.unshift(j); return setImmediate(next); }
   const out = fs.createWriteStream(path.join(LOGS, `fast-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`));
   let buf = '', last = null, err = '';
   child.stdout.on('data', d => { out.write(d); buf += d; let i;
@@ -227,6 +231,11 @@ function runFast(j) {
   child.on('error', e => { err += String(e.message); });
   child.on('close', code => { out.end(); child = null;
     if (j.state === 'cancelled') return finish(j);
+    if (j.local) {   // Local never hands anything to Claude: what it cannot do is only listed
+      if (last && (last.type === 'done' || last.type === 'needs_claude')) { const miss = last.needs || []; j.state = 'done';
+        j.step = (String(last.step || 'Done') + (miss.length ? ' · Hindi kinaya ng Local: ' + miss.join('; ') : '')).slice(0, 600); j.result = { ok: true, text: j.step, seconds: last.seconds, fast: true }; }
+      else { j.state = 'error'; j.step = ('Local export failed: ' + String((last && last.error) || err.trim().split('\n').pop() || ('code ' + code))).slice(0, 300); }
+      return finish(j); }
     if (last && last.type === 'done') { j.state = 'done'; j.step = String(last.step || 'Done').slice(0, 300); j.result = { ok: true, text: j.step, seconds: last.seconds, fast: true }; return finish(j); }
     const where = 'Fast export work folder: ' + ((last && last.work) || '~/render_fast') + '.';
     if (last && last.type === 'needs_claude') {
@@ -237,6 +246,19 @@ function runFast(j) {
       j.step = 'Fast export failed, Claude does it';
     }
     log('fast export', j.id, j.step); j.state = 'queued'; queue.unshift(j); setImmediate(next); });
+}
+/* Focused Revise: Claude gets only the beats the user commented on (focus.py), never the whole project file */
+const FOCUS_PY = path.join(DIR, 'focus.py');
+function focusNote(j) {
+  if (j.kind !== 'revise' || !j.seq || !fs.existsSync(FOCUS_PY)) return '';
+  try {
+    const out = path.join(os.tmpdir(), `planner-focus-${process.pid}-${j.id}`);
+    const r = spawnSync(pythonExe(), [FOCUS_PY, 'extract', j.file, j.seq, out], { encoding: 'utf8', timeout: 60000, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
+    if (r.status !== 0) { log('focus failed', j.id, String(r.stderr || '').slice(-300)); return ''; }
+    const x = JSON.parse(String(r.stdout).trim().split('\n').pop());
+    log('focus', j.id, j.seq, x.only.join(','), x.kb + ' KB of ' + x.fullKb + ' KB');
+    return `FOCUSED REVISE (saves tokens; this replaces the skill's "Read" step and its rules for writing the project file): do NOT read, print or edit the .planner file. Your whole input is ${x.file} (part ${j.seq}, only ${x.wholePart ? 'all its beats' : 'beats ' + x.only.join(', ')}; picture paths in it are images you can Read). Still read the project's CLAUDE.md and keep planner-status.json updated. Change only the beats and css inside that JSON file, keeping its structure and leaving "planner", "seqId", "version", "requestAt" and "only" as they are. Then run: python "${FOCUS_PY}" merge "${x.file}" (it writes the beats into the project, bumps the version, clears the review and marks the request handled).\n`;
+  } catch (e) { log('focus failed', j.id, e.message); return ''; }
 }
 function finish(j) {
   j.ended = new Date().toISOString(); if (j.state === 'done') j.pct = 100;
@@ -302,13 +324,30 @@ async function rootFor(file, project) {
   const pf = st.state === 'found' ? st.path : await Promise.race([st.promise, new Promise(r => setTimeout(() => r(null), 15000))]);
   return pf ? projectRoot(pf) : null;
 }
+/* playback copies live outside the project (~/.preview-studio/preview), made on demand on whichever computer plays them */
+const PREVIEWS = path.join(os.homedir(), '.preview-studio', 'preview'), making = new Map();
+function previewOf(orig, size) {
+  const out = path.join(PREVIEWS, require('crypto').createHash('sha1').update(`${path.basename(orig)}|${size}`, 'utf8').digest('hex') + '.mp4');
+  if (fs.existsSync(out)) return Promise.resolve(out);
+  if (!making.has(out)) making.set(out, new Promise(done => {
+    fs.mkdirSync(PREVIEWS, { recursive: true });
+    const tmp = out.replace(/\.mp4$/, '.part.mp4');
+    const ch = spawn('ffmpeg', ['-y', '-v', 'error', '-i', orig, '-vf', "scale=-2:'min(1080,ih)':flags=lanczos,format=yuv420p", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-an', '-movflags', '+faststart', tmp], { windowsHide: true });
+    const end = ok => { making.delete(out); if (ok) { try { fs.renameSync(tmp, out); } catch (e) { ok = false; } } done(ok ? out : null); };
+    ch.on('error', () => end(false)); ch.on('close', c => end(c === 0));
+  }));
+  return making.get(out);
+}
 async function serveMedia(req, res, url) {
   const no = c => { res.writeHead(c); res.end(); };
   if (url.searchParams.get('t') !== MEDIA_TOKEN) return no(403);
   const root = await rootFor(url.searchParams.get('file'), url.searchParams.get('project')); if (!root) return no(404);
-  const dl = path.join(root, 'Downloads'), f = path.resolve(root, String(url.searchParams.get('p') || ''));
+  let p = String(url.searchParams.get('p') || '');
+  const copy = p.startsWith('preview-cache/') && p.endsWith('.mp4'); if (copy) p = p.slice('preview-cache/'.length, -4);
+  const dl = path.join(root, 'Downloads'); let f = path.resolve(root, p);
   const relD = path.relative(dl, f); if (!relD || relD.startsWith('..') || path.isAbsolute(relD) || !MEDIA_TYPES[path.extname(f).toLowerCase()]) return no(403);
   let st; try { st = await fsp.stat(f); } catch (e) { return no(404); }
+  if (copy) { f = await previewOf(f, st.size); if (!f) return no(500); st = await fsp.stat(f); }
   const type = MEDIA_TYPES[path.extname(f).toLowerCase()], m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
   if (m) { let a = m[1] ? +m[1] : st.size - +m[2], b = m[1] && m[2] ? +m[2] : st.size - 1; a = Math.max(0, a); b = Math.min(b, st.size - 1);
     if (a > b) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
@@ -337,7 +376,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && url.pathname === '/status') {
       const claude = findClaude();
-      return reply(res, origin, 200, { ok: true, helper: VERSION, claude: !!claude, root: ROOT, roots: roots(), locate: true, stock: fs.existsSync(STOCK_PY), mediaToken: origin ? MEDIA_TOKEN : undefined, busy: !!child, queued: queue.length, queue: true, platform: process.platform,
+      return reply(res, origin, 200, { ok: true, helper: VERSION, claude: !!claude, root: ROOT, roots: roots(), locate: true, localExport: fs.existsSync(FAST_PY), stock: fs.existsSync(STOCK_PY), mediaToken: origin ? MEDIA_TOKEN : undefined, busy: !!child, queued: queue.length, queue: true, platform: process.platform,
         loggedIn: (fs.existsSync(path.join(os.homedir(), '.claude', '.credentials.json')) || process.platform === 'darwin') ? true : null });
     }
     if (req.method === 'GET' && url.pathname === '/job') return reply(res, origin, 200, snapshot());

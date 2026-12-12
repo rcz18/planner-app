@@ -66,23 +66,23 @@ async function writeFile(handle, text) {
 const seqKey = s => JSON.stringify([s.version, s.badge, s.beats, s.css, s.media, s.suggest || null, s.ideas || null, s.mirror || null]);
 let lastRequest = null;
 /* before writing: take every tab Claude changed on disk since we read it (keep your fresh edits only for the tab(s) in this request) */
-async function mergeDisk(request) {
+async function mergeDisk(request, keep) {
   let data; try { const f = await withTimeout(fh.getFile(), 15000, 'Reading the file'); data = normalize(JSON.parse(await f.text())); } catch (e) { return false; }
   if (!data) return false; let cur = false;
   takeBrand(data);
   const mine = new Set(request ? [request.sequence].concat(request.sequences || []) : []);
   data.sequences.forEach(ds => { const i = P.sequences.findIndex(x => x.id === ds.id);
     if (i < 0) { orig[ds.id] = JSON.parse(JSON.stringify(ds.beats)); P.sequences.push(ds); return; }
-    const x = P.sequences[i]; if (x.mirror || seqKey({ ...x, beats: orig[x.id] }) === seqKey(ds)) return;
+    const x = P.sequences[i]; if (x.mirror || (keep && keep.has(x.id)) || seqKey({ ...x, beats: orig[x.id] }) === seqKey(ds)) return;
     if (mine.has(x.id) || editCount(x)) { ds.review = x.review; ds.timeline = x.timeline; }
     if (x.history && x.history.length && !(ds.history && ds.history.length >= x.history.length)) ds.history = x.history;
     orig[ds.id] = JSON.parse(JSON.stringify(ds.beats)); P.sequences[i] = ds; delete last[ds.id]; if (x === S) { S = ds; cur = true; } });
   return cur;
 }
-async function save(request) {
+async function save(request, keep) {
   if (!P) return false;
   try { if (!fh) return await saveAs(request);
-    const cur = await mergeDisk(request);
+    const cur = await mergeDisk(request, keep);
     if (request) lastRequest = request;
     await writeFile(fh, serialize(request)); savedSig = sig(); brandBase = JSON.stringify(P.brand || null); paintTitle(); status('Saved ' + fh.name + ' ✓');
     try { lastFileStamp = (await fh.getFile()).lastModified; } catch (e) {}
@@ -168,7 +168,7 @@ async function load(data) {
   Object.keys(orig).forEach(k => delete orig[k]); brandBase = JSON.stringify(P.brand || null); closeBrand();
   P.sequences.forEach(s => { orig[s.id] = JSON.parse(JSON.stringify(s.beats)); });
   savedSig = sig();
-  $('#start').hidden = true; $('#work').hidden = false; $('#renderBtn').hidden = false; $('#applyAllBtn').hidden = false; $('#brandBtn').hidden = false; paintBrandBtn(); helperPing().then(helperLocate);
+  $('#start').hidden = true; $('#work').hidden = false; $('#renderBtn').hidden = false; $('#exportMode').hidden = false; $('#applyAllBtn').hidden = false; $('#brandBtn').hidden = false; paintBrandBtn(); helperPing().then(helperLocate);
   Object.keys(hist).forEach(k => delete hist[k]); Object.keys(redo).forEach(k => delete redo[k]); Object.keys(last).forEach(k => delete last[k]);
   paintTitle();
   await switchSeq((P.current && P.sequences.find(s => s.id === P.current)) ? P.current : P.sequences[0].id);
@@ -390,13 +390,13 @@ function paintHelper() {
     : 'Requests are copied for the Claude chat. Click to copy the setup command that lets Claude Code on this computer do them.';
 }
 /* Revise: which Claude does it. Claude Code on this computer runs with this model and effort (Planner Helper 1.3+); remembered on this computer */
-const CC_MODELS = { 'claude-opus-5-5': 'Opus 5.5', 'claude-fable-5-2': 'Fable 5.2' };
+const CC_MODELS = { 'claude-opus-5-5': 'Opus 5.5', 'claude-fable-5-2': 'Fable 5.2', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5' };
 const CC_EFFORTS = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra', max: 'Max' };
 const CC_MIN = '1.4.0';
 const ccGet = (k, list, def) => { let v = null; try { v = localStorage.getItem(k); } catch (e) {} return v && list[v] ? v : def; };
 const ccSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
-$('#ccModel').value = ccGet('planner.ccModel', CC_MODELS, 'claude-opus-5-5');
-$('#ccEffort').value = ccGet('planner.ccEffort', CC_EFFORTS, 'xhigh');
+$('#ccModel').value = ccGet('planner.ccModel', CC_MODELS, 'claude-sonnet-5-5');
+$('#ccEffort').value = ccGet('planner.ccEffort', CC_EFFORTS, 'low');
 $('#ccModel').onchange = () => ccSet('planner.ccModel', $('#ccModel').value);
 $('#ccEffort').onchange = () => ccSet('planner.ccEffort', $('#ccEffort').value);
 const ccChoice = () => ({ model: $('#ccModel').value, effort: $('#ccEffort').value });
@@ -405,14 +405,16 @@ const verAtLeast = (v, min) => { const a = String(v || '0').split('.').map(Numbe
 const helperOld = () => !!(helper && helper.claude && !verAtLeast(helper.helper, CC_MIN));
 /* send a saved request: straight to Claude Code when the helper runs, otherwise copy it for the Claude chat */
 async function dispatch(line, names, cc) {
-  if ((helper && helper.claude) || (await helperPing())?.claude) {
+  const local = !!(cc && cc.local), ready = h => !!(h && (local ? h.localExport : h.claude));
+  if (ready(helper) || ready(await helperPing())) {
     try {
       const r = await hfetch('/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file: fh.name, project: P.id, command: line, request: lastRequest, ...(cc || {}) }) });
       const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
       names.forEach(n => { const k = n.toLowerCase(); jobs[k] = { ...(jobs[k] || { seq: n }), seq: n, pct: 0, state: 'waiting', step: j.position > 1 ? `In line #${j.position}` : 'Starting…', hid: j.id, since: new Date().toISOString() }; });
       watchQueue(); return 'code';
-    } catch (e) { status('Claude Code: ' + e.message + ' (copied for the chat instead)'); }
+    } catch (e) { if (local) { status('Local export: ' + e.message); return 'nolocal'; } status('Claude Code: ' + e.message + ' (copied for the chat instead)'); }
   }
+  if (local) return 'nolocal';
   try { await navigator.clipboard.writeText(line); return 'copied'; } catch (e) { return 'type'; }
 }
 function sentText(mode, line, extra = '', cc = null) {
@@ -732,17 +734,117 @@ async function send(kind) {
   $('#sendMsg').innerHTML = `Saved in <b>${esc(fh.name)}</b> ✓ ` + sentText(mode, line, `The ${esc(seqName())} tab plays the result when it’s ready.`, cc);
   paintTabs(); pollSoon();
 }
-$('#reviseBtn').onclick = () => send('revise');
+/* ---------- Revise "Local": no Claude. Your own edits (timing, position, size, layers, camera keys) become part of the plan,
+   and the text and colours can be changed here. Comments and notes stay: those still need Claude. ---------- */
+const REVISE_MODES = { claude: 'Claude', local: 'Local' };
+const paintReviseMode = () => { const m = $('#reviseMode').value; $('.ccPick').hidden = m === 'local'; $('#reviseBtn').textContent = m === 'local' ? 'Revise · Local' : 'Revise'; };
+$('#reviseMode').value = ccGet('planner.reviseMode', REVISE_MODES, 'claude'); paintReviseMode();
+$('#reviseMode').onchange = () => { ccSet('planner.reviseMode', $('#reviseMode').value); paintReviseMode(); };
+function textNodes(html) { const t = document.createElement('template'); t.innerHTML = html || '';
+  const w = document.createTreeWalker(t.content, NodeFilter.SHOW_TEXT), out = [];
+  while (w.nextNode()) { const n = w.currentNode; if (n.textContent.trim() && !n.parentElement?.closest('style,script,svg,[aria-hidden="true"]')) out.push(n); }
+  return { t, out }; }
+/* the beats exactly as the preview shows them now, with your edits written into them */
+function bakedBeats(edits) {
+  const R = S.review, moves = R.moves || {}, keyMap = {};
+  const beats = S.beats.map(b => {
+    const els = [];
+    b.els.forEach(src => {
+      const k = src._k; if (src._del) return;
+      const e = JSON.parse(JSON.stringify(src));
+      if (e._off !== undefined) { if (e._off) e.off = true; else delete e.off; }
+      if (e._own) e.ownLayer = true; else if (e._own === false) delete e.ownLayer;
+      const off = +((S.timeline[k] || {}).off || 0);
+      if (off && e.html) e.html = e.html.replace(/(data-(?:show|glow)=")([\d.]+)(")/g, (m, a, v, z) => a + (+v + off).toFixed(3) + z);
+      const mv = moves[k], base = pv.base[k];
+      if (mv && base && !/\bguide\b/.test(e.cls || '')) {
+        const pos = (e.pos || '').split(';').filter(d => d.trim() && !/^\s*(translate|scale)\s*:/.test(d));
+        pos.push(`translate:${(base.x + (+mv.x || 0)).toFixed(2)}cqw ${(base.y + (+mv.y || 0)).toFixed(2)}cqw`, `scale:${+(base.s * (+mv.s || 1)).toFixed(3)}`);
+        e.pos = pos.join(';');
+      }
+      const ed = edits[k];
+      if (ed && e.html) { const { t, out } = textNodes(e.html);
+        ed.forEach((c, i) => { const n = out[i]; if (!n || !c) return; if (c.text !== undefined) n.textContent = c.text;
+          if (c.color) n.parentElement && (n.parentElement.style.color = c.color);
+          if (c.box) n.parentElement && (n.parentElement.style.background = c.box); });
+        e.html = t.innerHTML; }
+      Object.keys(e).filter(x => x.startsWith('_')).forEach(x => delete e[x]);
+      keyMap[k] = b.id + ':' + els.length; els.push(e);
+    });
+    const nb = JSON.parse(JSON.stringify(b)); nb.els = els; return nb;
+  });
+  if ((R.cams || []).length) { const cams = pv.camsNow();
+    beats.forEach((b, i) => { const c = cams.filter(x => x[0] >= b.t0 - 1e-4 && (x[0] < b.t1 - 1e-4 || i === beats.length - 1)); if (c.length || b.cam) b.cam = JSON.parse(JSON.stringify(c)); }); }
+  const order = ((R.layers || {}).order || []).map(k => keyMap[k]).filter(Boolean);
+  return { beats, order };
+}
+const bumpVersion = v => /\d+\s*$/.test(v || '') ? v.replace(/(\d+)\s*$/, (m, n) => +n + 1) : 'v2';
+function localRevise() {
+  if (!P || !S || !pv || S.mirror) return;
+  if (trying && trying.seq === S.id) return status('Keep or discard the suggestion you are trying first.');
+  const j = jobs[seqName().toLowerCase()]; if (j && (j.state === 'working' || j.state === 'waiting') && !/Paste/.test(j.step || '')) return status(`Wait: ${seqName()} is still being worked on`);
+  const d = $('#localDlg'), rows = d.querySelector('.rows'), edits = {}; rows.innerHTML = '';
+  S.beats.forEach(b => { let head = false;
+    b.els.forEach(e => { if (e._del || !e.html) return; textNodes(e.html).out.forEach((n, i) => {
+      if (!head) { rows.insertAdjacentHTML('beforeend', `<h4>${esc(b.id)} · ${esc(b.title || '')}</h4>`); head = true; }
+      const r = document.createElement('div'); r.className = 'row';
+      r.innerHTML = '<input type="text"><label>Text <input type="color" data-c="color" value="#ffffff"></label><label>Box <input type="color" data-c="box" value="#000000"></label>';
+      const inp = r.querySelector('input[type=text]'), was = n.textContent; inp.value = was;
+      const at = () => (edits[e._k] ||= [])[i] ||= {};
+      inp.oninput = () => { if (inp.value === was) delete at().text; else at().text = inp.value; };
+      r.querySelectorAll('input[type=color]').forEach(c => c.oninput = () => { at()[c.dataset.c] = c.value; });
+      rows.appendChild(r); }); }); });
+  const n = keptCount(S);
+  d.querySelector('h3').textContent = `Local Revise · ${seqName()}`;
+  d.querySelector('.info').textContent = `Ilalapat ang ${n} na edit mo sa timing, puwesto, laki, layer at camera. Palitan din ang text o kulay sa ibaba kung gusto mo. Hindi kasama ang mga comment at note.`;
+  d.querySelector('.no').onclick = () => d.close();
+  d.querySelector('.yes').onclick = async () => {
+    d.close();
+    const changed = Object.values(edits).some(a => a.some(c => c && Object.keys(c).length));
+    if (!changed && !keptCount(S)) return status('Wala pang edit na ilalapat.');
+    const seq = S, R = seq.review; remember([seq]);
+    const { beats, order } = bakedBeats(edits);
+    orig[seq.id] = beats;
+    R.moves = {}; R.cams = []; delete R.layers; if (order.length) R.layers = { order };
+    Object.keys(seq.timeline).forEach(k => delete seq.timeline[k]);
+    seq.version = bumpVersion(seq.version); seq.badge = seq.version;
+    P.sequences.filter(x => x.mirror).forEach(F => deriveMirror(F));
+    settle(seq);
+    await save(undefined, new Set([seq.id])); await switchSeq(seq.id);
+    const left = unsentCount(seq);
+    $('#sendMsg').innerHTML = `Local Revise ✓ <b>${esc(seqName())} ${esc(seq.version)}</b>. Walang Claude, walang credits.` + (left ? '<br>⚠ May comment o note ka pa: Claude ang kailangan doon.' : '');
+  };
+  d.showModal();
+}
+$('#reviseBtn').onclick = () => $('#reviseMode').value === 'local' ? localRevise() : send('revise');
+/* the arrow beside Export: Claude (as before) or Local = this computer only, no Claude and no credits (Planner Helper 1.7+) */
+const EXPORT_MODES = { claude: 'Claude', local: 'Local' };
+const paintExportMode = () => { $('#renderBtn').textContent = '⬆ Export · ' + EXPORT_MODES[$('#exportMode').value]; };
+$('#exportMode').value = ccGet('planner.exportMode', EXPORT_MODES, 'claude'); paintExportMode();
+$('#exportMode').onchange = () => { ccSet('planner.exportMode', $('#exportMode').value); paintExportMode(); };
 /* one button: render this exact version and apply it to its Premiere sequence (no plan changes) */
 $('#renderBtn').onclick = async () => {
   if (!P || !S) return;
+  const local = $('#exportMode').value === 'local';
+  if (local && !(await helperPing())?.localExport) return status('Local export needs Planner Helper 1.7+ running on this computer. Pick Claude, or update the helper.');
   const R = S.review, edits = Object.values(R.picks).filter(Boolean).length + Object.values(R.notes).filter(x => x && x.trim()).length + Object.keys(S.timeline).length + Object.keys(R.moves || {}).length + (R.cams || []).length + (R.drawings || []).length + ((R.general || '').trim() ? 1 : 0) + layerCount(R) + markCount(R);
   if (edits && !(await ask(`${seqName()} has notes or edits that Claude hasn't done yet. Export ${S.version || 'this version'} as it is now (your notes are ignored)?`, 'Export as is', 'Cancel'))) return;
-  const sent0 = S.review.sent; markSent(S);
+  const sent0 = S.review.sent; if (!local) markSent(S);
   const ok = await save({ kind: 'apply', sequence: S.id, at: new Date().toISOString(), summary: `Export ${seqName()} ${S.version || ''}: render exactly as it is in the planner and apply it to its Premiere sequence. No plan changes. RENDER SIZE: ${frameSizeText()}.${muteText(S)}${ownText(S)}${brollText(S)}` });
   if (!ok) { S.review.sent = sent0; return; }
   const line = `/planner export ${seqName()}`;
   jobs[seqName().toLowerCase()] = { seq: seqName(), pct: 0, step: 'Waiting for Claude', state: 'waiting', since: new Date().toISOString() };
+  if (local) {
+    const name = seqName(), key = name.toLowerCase(), btn = $('#renderBtn');
+    jobs[key].step = 'Local export: getting the stock'; btn.disabled = true;
+    try { await stockFirst(); } finally { btn.disabled = false; }
+    if (seqName() !== name) { delete jobs[key]; return status(`Open ${name} again and press Export: you moved to another tab while the stock was downloading.`); }
+    jobs[key] = { ...(jobs[key] || {}), seq: name, step: 'Local export: waiting', state: 'waiting' };
+    const m = await dispatch(line, [name], { local: true });
+    if (m !== 'code') delete jobs[key];
+    $('#sendMsg').innerHTML = m === 'code' ? `Local export for <b>${esc(name)}</b> started ✓ No Claude, no credits. Keep Premiere open with the Claude Apply panel.` : 'Local export did not start.';
+    paintTabs(); return pollSoon();
+  }
   /* Export goes to Claude Code on this computer (Planner Helper) like Revise; without the helper it is copied for the Claude chat */
   const mode = await dispatch(line, [seqName()]);
   if (mode !== 'code') jobs[seqName().toLowerCase()].step = 'Paste the line in the Claude chat';
@@ -912,7 +1014,8 @@ function paintStock(job) {
   b.textContent = run ? `⏳ Stock ${Math.min((job.i || 0) + 1, job.n || n)}/${job.n || n}` : n && ready === n ? `✓ Stock ${ready}/${n}` : `⬇ Approve Stock${n ? ` (${n})` : ''}`;
   b.title = S.mirror ? 'Approve the stock in each P tab' : n ? `Download the original of the ${n} stock clip${n > 1 ? 's' : ''} in ${seqName()} into the project's Downloads folder and play them here. ${ready}/${n} ready.` : 'This part has no stock clips';
 }
-$('#stockBtn').onclick = async () => {
+/* ask the helper for the originals of this part's stock (the button, and a Local export that is missing some) */
+async function requestStock() {
   if (!S || S.mirror) return; const { list, n } = stockState(S); if (!n) return status('This part has no stock clips');
   if (!helper) await helperPing();
   if (!(helper && helper.stock)) return status('Approve Stock needs the Planner Helper 1.5+. Run the helper setup again (copy it from the ⚙ helper button).');
@@ -922,8 +1025,23 @@ $('#stockBtn').onclick = async () => {
       body: JSON.stringify({ file: fh.name, project: P.id, seq, frame: P.frame || null, projectName: [P.client, P.name].filter(Boolean).join(' · '), items: list.map(x => ({ k: x.k, src: x.src, url: x.url, name: x.name, file: x.file })) }) });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status);
     status(`${seq}: getting the original of ${n} stock clip${n > 1 ? 's' : ''}…`); paintStock(j.job); watchStock(j.job.id, seq);
+    return j.job;
   } catch (e) { status('Approve Stock: ' + (e.message || e)); }
-};
+}
+$('#stockBtn').onclick = () => requestStock();
+/* wait until that download is over (the export goes on either way: what is still missing is listed) */
+async function stockFirst() {
+  if (!stockMap) await loadStockMap();
+  const { n, ready } = stockState(S); if (!n || ready >= n || !(helper && helper.stock)) return;
+  const job = await requestStock(); if (!job) return;
+  for (;;) {
+    await new Promise(r => setTimeout(r, 2000));
+    let snap; try { snap = await (await hfetch('/stock')).json(); } catch (e) { return; }
+    const j = [snap.job, ...(snap.queue || []), ...(snap.history || [])].filter(Boolean).find(x => x.id === job.id);
+    if (!j || (j.state !== 'running' && j.state !== 'queued')) break;
+  }
+  await loadStockMap();
+}
 function watchStock(id, seq) {
   clearTimeout(stockPoll);
   const tick = async () => { let snap; try { snap = await (await hfetch('/stock')).json(); } catch (e) { stockPoll = setTimeout(tick, 3000); return; }

@@ -8,7 +8,7 @@ For one part (e.g. P7) it gets the ORIGINAL file of every stock clip the user pi
      at the resolution of the video (1080 project -> 1080 file, 4K project -> 4K file).
 Files go into <project>/Downloads. Clips this part no longer uses (and no other part uses) move to
 Downloads/_unused. If Chrome cannot play the original (ProRes etc.), a light playback copy is made in
-Downloads/_preview for the Studio preview only; Premiere always gets the original.
+~/.preview-studio/preview (outside the project, so nothing doubles up on Drive) for the Studio preview only; Premiere always gets the original.
 
 Usage: python stock_dl.py <job.json>      (progress is printed as JSON lines)
 job = { root, project, seq, frame:{w,h}, projectName, items:[{k, src, url, name, file}] }
@@ -155,9 +155,35 @@ def playable(info, f):
     return info.get('codec') == 'h264' and (info.get('pix') or '').startswith('yuv420p') and Path(f).suffix.lower() in {'.mp4', '.mov', '.m4v'}
 
 
-def make_preview(f, dl):
-    out = dl / '_preview' / (Path(f).stem + '.mp4')
-    out.parent.mkdir(exist_ok=True)
+PREVIEWS = Path.home() / '.preview-studio' / 'preview'
+
+
+def preview_path(f):   # same name on every computer for the same original (the helper computes it too)
+    return PREVIEWS / (hashlib.sha1(f'{Path(f).name}|{Path(f).stat().st_size}'.encode('utf-8')).hexdigest() + '.mp4')
+
+
+def move_previews_out(root, M):
+    """playback copies an earlier version left inside the project move to this computer"""
+    for e in (M.get('items') or {}).values():
+        play, file = e.get('play') or '', e.get('file') or ''
+        if not play.startswith('Downloads/_preview/') or not (root / file).is_file():
+            continue
+        old, new = root / play, preview_path(root / file)
+        try:
+            new.parent.mkdir(parents=True, exist_ok=True)
+            if old.is_file():
+                if new.is_file():
+                    old.unlink()
+                else:
+                    shutil.move(str(old), str(new))
+            e['play'] = 'preview-cache/' + file + '.mp4'
+        except OSError:
+            pass
+
+
+def make_preview(f):
+    out = preview_path(f)
+    out.parent.mkdir(parents=True, exist_ok=True)
     if out.exists() and out.stat().st_size > 0:
         return out
     tmp = out.with_suffix('.part.mp4')
@@ -465,6 +491,8 @@ def main():
     say(type='progress', i=0, n=len(job.get('items') or []), step=f'Stock size: {want_h}p (from {size_from})')
     pk = f"{job.get('project', '')}/{job.get('seq', '')}"
     M = load_map(dl)
+    move_previews_out(root, M)
+    save_map(dl, M)
     items = job.get('items') or []
     n = len(items)
     results, stock = [], None
@@ -536,17 +564,18 @@ def main():
                     f = into_project(got, dl)
                     res['how'] = 'already in Downloads (same title)' if was_here else 'downloaded'
                 info = probe(f)
-                play = f
+                play = rel(root, f)
                 if not playable(info, f):
                     step(f'{i + 1}/{n} making a playback copy for the Studio', i)
-                    play = make_preview(f, dl)
+                    make_preview(f)
+                    play = 'preview-cache/' + rel(root, f) + '.mp4'
                 old = M['items'].get(cid) or {}
                 parts = set(old.get('parts') or []) | {pk}
                 M['items'][cid] = {'id': cid, 'src': it.get('src') or '', 'url': it.get('url') or '', 'name': name,
-                                   'file': rel(root, f), 'play': rel(root, play), 'w': info.get('w'), 'h': info.get('h'),
+                                   'file': rel(root, f), 'play': play, 'w': info.get('w'), 'h': info.get('h'),
                                    'codec': info.get('codec'), 'parts': sorted(parts), 'at': time.strftime('%Y-%m-%dT%H:%M:%S')}
                 save_map(dl, M)
-                res.update(ok=True, file=rel(root, f), play=rel(root, play), w=info.get('w'), h=info.get('h'))
+                res.update(ok=True, file=rel(root, f), play=play, w=info.get('w'), h=info.get('h'))
             except Exception as ex:
                 res.update(ok=False, error=str(ex)[:300])
             results.append(res)

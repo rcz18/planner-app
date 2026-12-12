@@ -28,6 +28,7 @@
   <button type="button" id="ccBadge" class="ccBadge" hidden></button>
   <div id="jobBar" class="jobBar" hidden><div class="pbar"><i></i></div><span></span></div>
   <button type="button" id="applyAllBtn" class="btn applyAllBtn" hidden title="Send every tab's notes and edits to Claude in one go">Apply all changes</button>
+  <select id="exportMode" class="modeArrow exportArrow" hidden aria-label="Who does the Export" title="Who does the Export: Claude, or this computer only (Local, no credits)"><option value="claude">Claude</option><option value="local">Local (walang credits)</option></select>
   <button type="button" id="renderBtn" class="btn exportBtn" hidden title="Export: render this version and put it on its Premiere sequence">⬆ Export</button>
 </header>
 
@@ -57,7 +58,7 @@
       <div id="beats" class="beats"></div>
       <div class="send">
         <div class="noteRow"><textarea id="general" rows="2" placeholder="Anything else for this sequence?"></textarea><button type="button" class="mic" id="genMic" title="Dictate">🎤</button></div>
-        <div class="sendBtns"><button type="button" id="approveBtn" class="btn approveBtn" title="Mark this tab as approved">✓ Approve</button><button type="button" id="stockBtn" class="btn stockBtn" hidden title="Download the original of this part's stock clips into the project's Downloads folder">⬇ Approve Stock</button><span class="ccPick" title="Who does the Revise: Claude Code on this computer runs with this model and effort"><select id="ccModel" class="ccSel" aria-label="Model for Revise"><option value="claude-opus-5-5">Opus 5.5</option><option value="claude-fable-5-2">Fable 5.2</option></select><select id="ccEffort" class="ccSel" aria-label="Effort for Revise" title="Effort: how hard Claude thinks. Higher = better, but slower and uses more of your limit"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra</option><option value="max">Max</option></select></span><button type="button" id="reviseBtn" class="btn">Revise</button></div>
+        <div class="sendBtns"><button type="button" id="approveBtn" class="btn approveBtn" title="Mark this tab as approved">✓ Approve</button><button type="button" id="stockBtn" class="btn stockBtn" hidden title="Download the original of this part's stock clips into the project's Downloads folder">⬇ Approve Stock</button><select id="reviseMode" class="modeArrow reviseArrow" aria-label="Who does the Revise" title="Who does the Revise: Claude, or this computer only (Local, no credits)"><option value="claude">Claude</option><option value="local">Local (walang credits)</option></select><span class="ccPick" title="Who does the Revise: Claude Code on this computer runs with this model and effort"><select id="ccModel" class="ccSel" aria-label="Model for Revise"><option value="claude-opus-5-5">Opus 5.5</option><option value="claude-fable-5-2">Fable 5.2</option><option value="claude-sonnet-5-5">Sonnet 5.5</option><option value="claude-haiku-5-5">Haiku 5.5</option></select><select id="ccEffort" class="ccSel" aria-label="Effort for Revise" title="Effort: how hard Claude thinks. Higher = better, but slower and uses more of your limit"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="xhigh">Extra</option><option value="max">Max</option></select></span><button type="button" id="reviseBtn" class="btn">Revise</button></div>
         <p id="sendMsg" class="sendMsg"></p>
       </div>
     </aside>
@@ -71,6 +72,7 @@
   <label class="fld">What should Claude know? <span class="noteRow"><textarea name="snote" rows="4" placeholder="e.g. Premiere sequence H14 is cut. Style idea, client notes, anything to avoid…"></textarea><button type="button" class="mic" title="Dictate">🎤</button></span></label>
   <div class="dlgBtns"><button type="button" class="btn no">Cancel</button><button type="button" class="btn primary yes">Send to Claude</button></div></dialog>
 <input type="file" id="fileInput" accept=".planner,application/json" hidden>
+<dialog id="localDlg" class="localDlg"><h3></h3><p class="info"></p><div class="rows"></div><div class="dlgBtns"><button type="button" class="btn no">Cancel</button><button type="button" class="btn primary yes">Ilapat (walang Claude)</button></div></dialog>
 <dialog id="dlg"><p></p><div class="dlgBtns"><button type="button" class="btn no"></button><button type="button" class="btn primary yes"></button></div></dialog>
 <script type="module" src="app.js?v=17.23"></script>
 </body>

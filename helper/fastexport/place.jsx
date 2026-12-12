@@ -68,7 +68,9 @@ try{
   if(!adj){var qm=[];try{var r=qe.project.reflect.methods;for(var i=0;i<r.length;i++){if(/adjust/i.test(r[i].name))qm.push(r[i].name);}}catch(e){}
    for(var i=0;i<qm.length&&!adj;i++){try{qe.project[qm[i]](PL.W,PL.H,1,1);}catch(e){try{qe.project[qm[i]]();}catch(e2){}}
     for(var c=0;c<app.project.rootItem.children.numItems;c++){var it=app.project.rootItem.children[c];if(/adjustment/i.test(String(it.name))){var mp='x';try{mp=it.getMediaPath();}catch(e){mp='';}if(!mp){adj=it;break;}}}}
-   if(!adj)throw new Error('NEED_ADJ no adjustment layer in this project (QE methods: '+qm.join(',')+')');}
+   if(!adj&&!PL.local)throw new Error('NEED_ADJ no adjustment layer in this project (QE methods: '+qm.join(',')+')');}
+  if(!adj){S.push('NO_ADJ no zoom placed');}else{
+  try{adj.setColorLabel(15);}catch(e){}
   var at=pick(1,A0,A1);
   var ac=put(adj,at,A0,A1,null);try{ac.name=PL.adjName;}catch(e){}
   ac=findClipAt(seq.videoTracks[at],A0);
@@ -80,7 +82,9 @@ try{
   var sh=compProp(tf,["Use Composition's Shutter Angle"]);if(sh){try{sh.setValue(false,1);}catch(e){}}
   S.push('ADJ V'+(at+1)+' scale '+constOrKeys(sc,k0,PL.keys,1,NUM)+' pos '+constOrKeys(po,k0,PL.keys,2,POS));
   try{S.push('ADJ check scale@0 '+(sc.isTimeVarying()?sc.getValueAtKey(sc.getKeys()[0]):sc.getValue())+' pos@0 '+(po.isTimeVarying()?po.getValueAtKey(po.getKeys()[0]):po.getValue()));}catch(e){}
-  floor=at+1;
+  /* Ease In / Out: linear first, then mode 3 (measured 12 Dec: mode 5 stays linear from a script) */
+  var EZ=[sc,po];for(var p=0;p<2;p++){if(EZ[p]&&EZ[p].isTimeVarying()){var KS=EZ[p].getKeys();for(var q=0;q<KS.length;q++)EZ[p].setInterpolationTypeAtKey(KS[q],0,false);for(q=0;q<KS.length;q++)EZ[p].setInterpolationTypeAtKey(KS[q],3,q===KS.length-1);}}
+  floor=at+1;}
  }else S.push('camera does not move: no adjustment layer');
 
  step='background layers';
@@ -88,7 +92,9 @@ try{
  function putLayer(L,minT){var it=getItem(L.file,bin);var t=pick(minT,A0,A1);var cuts=[A0].concat(PL.cuts).concat([A1]);
   for(var p=0;p<cuts.length-1;p++){put(it,t,cuts[p],cuts[p+1],cuts[p]-A0);}
   S.push(L.name+' V'+(t+1)+' in '+(cuts.length-1)+' pieces');return t;}
- for(var i=0;i<PL.layers.length;i++){if(PL.layers[i].g==='gfx'){gfx=PL.layers[i];continue;}floor=putLayer(PL.layers[i],floor)+1;}
+ var extras=null;
+ for(var i=0;i<PL.layers.length;i++){var g=PL.layers[i].g;if(g==='gfx'){gfx=PL.layers[i];continue;}if(g==='extras'){extras=PL.layers[i];continue;}var lt=putLayer(PL.layers[i],floor);floor=lt+1;
+   if(g==='plate'&&PL.roto&&PL.roto.length){floor=lt+2;S.push('ROTO track V'+(lt+2)+' left free');}}
 
  step='stock';
  for(var i=0;i<PL.stock.length;i++){var K=PL.stock[i];
@@ -101,14 +107,23 @@ try{
   r+=' scale '+constOrKeys(getProp(c,'Motion','Scale'),k0,K.keys,1,NUM)+' pos '+constOrKeys(getProp(c,'Motion','Position'),k0,K.keys,2,POS);
   var op=getProp(c,'Opacity','Opacity');r+=' opacity '+constOrKeys(op,k0,K.keys,4,NUM);
   if(K.blend==='screen'){var bm=getProp(c,'Opacity','Blend Mode');if(bm){bm.setValue(22,1);r+=' screen';}}
+  if(K.crop){var nm4=['Crop Left','Crop Top','Crop Right','Crop Bottom'];for(var z=0;z<4;z++){var pp=getProp(c,'Motion',nm4[z]);if(pp)pp.setValue(K.crop[z],1);}r+=' crop '+K.crop.join('/');}
   if(K.gray){addFx(t,K.a,'Black & White');r+=' B&W';}
   S.push(r);
   if(K.tint){var ti=getItem(K.tint.file,bin);var tt=pick(t+1,K.a,K.b);var tc=put(ti,tt,K.a,K.b,null);var tk0=tc.inPoint.seconds;
    S.push('  tint V'+(tt+1)+' scale '+constOrKeys(getProp(tc,'Motion','Scale'),tk0,K.tint.keys,1,NUM)+' pos '+constOrKeys(getProp(tc,'Motion','Position'),tk0,K.tint.keys,2,POS));}
  }
 
+ step='stock extras';
+ if(extras){var top0=floor;for(var p=0;p<placed.length;p++){if(placed[p][0]+1>top0)top0=placed[p][0]+1;}putLayer(extras,top0);}
  step='graphics';
  if(gfx){var top=floor;for(var p=0;p<placed.length;p++){if(placed[p][0]+1>top)top=placed[p][0]+1;}putLayer(gfx,top);}
+
+ step='roto markers';
+ var mk=seq.markers,tagR='ROTO - '+PL.part+' ';
+ var old=[];for(var q=mk.getFirstMarker();q;q=mk.getNextMarker(q)){if(String(q.name).indexOf(tagR)===0)old.push(q);}
+ for(var i=0;i<old.length;i++){try{mk.deleteMarker(old[i]);}catch(e){}}
+ var R=PL.roto||[];for(var i=0;i<R.length;i++){var nm=mk.createMarker(R[i].a);nm.name=tagR+R[i].beat;nm.comments='Gupitin ang speaker (Object Mask / Roto) at ilagay sa bakanteng track sa ibabaw ng Background';try{nm.end=R[i].b;}catch(e){}try{nm.setColorByIndex(1);}catch(e){}S.push('MARKER '+nm.name+' '+R[i].a+'-'+R[i].b);}
 
  step='audio check';
  var aud=0;for(var k=0;k<seq.audioTracks.numTracks;k++){var ca=seq.audioTracks[k].clips;for(var m=ca.numItems-1;m>=0;m--){var x=ca[m];if(x.start.seconds>=A0-0.01&&x.end.seconds<=A1+0.01){var mp='';try{mp=norm(x.projectItem.getMediaPath());}catch(e){}if(mp.indexOf('/downloads/')>=0||mp.indexOf('/ai render/')>=0){x.remove(false,false);aud++;}}}}
