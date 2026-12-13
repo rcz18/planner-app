@@ -1,7 +1,7 @@
 /* Premiere-style timeline: ruler, beats, words, V tracks (text / animation / scene), V1 video,
    camera keyframes and A1 audio. Drag a clip to move it, drag its edges to trim. */
-import { camAt, offOf, brollNow, bezEase } from './engine.js?v=17.23';
-import { wireMic } from './tools.js?v=17.23';
+import { camAt, offOf, brollNow, bezEase } from './engine.js?v=17.24';
+import { wireMic } from './tools.js?v=17.24';
 const FPS = 30;
 export const fmtTC = t => { t = Math.max(0, t); const f = Math.round(t * FPS), s = Math.floor(f / FPS), fr = f % FPS; return '00:00:' + String(s).padStart(2, '0') + ':' + String(fr).padStart(2, '0'); };
 const fmtS = t => t.toFixed(2) + ' s';
@@ -172,7 +172,8 @@ export function createTimeline(box, project, pv, opts = {}) {
   function snapT(t, skip) { if (!snap) return Math.round(t * FPS) / FPS; const th = 7 / pps; let best = null; snapPts(skip).forEach(p => { if (Math.abs(p - t) < th && (best === null || Math.abs(p - t) < Math.abs(best - t))) best = p; }); return best !== null ? best : Math.round(t * FPS) / FPS; }
   let drag = null;
   inner.addEventListener('pointerdown', ev => { const el = ev.target.closest('.clip.cG,.clip.cS'); if (!el) return; ev.preventDefault();
-    if (ev.button === 2) { openCtx(ev, el); return; }   // right-click: Background / Foreground menu
+    // right-click or, on a Mac, Control+click (which arrives as button 0 + ctrlKey): Background / Foreground menu
+    if (ev.button === 2 || (isMac && ev.ctrlKey && ev.button === 0)) { openCtx(ev, el); return; }
     const c = clips.find(x => x.k === el.dataset.k); if (!c || c.guide) return;
     /* Shift+click adds / removes a layer; dragging one of the selected layers moves them all */
     const keepGroup = !ev.shiftKey && sels.has(c) && sels.size > 1;
@@ -465,6 +466,8 @@ export function createTimeline(box, project, pv, opts = {}) {
   /* right-click a layer: Background (behind the speaker, Roto plate) or Foreground (in front, Graphics); a 🎞 B-roll clip also lists its alternatives */
   const ctxM = box.querySelector('.tlCtx'); let ctxKeys = null;
   const closeCtx = () => { ctxM.hidden = true; ctxKeys = null; };
+  ctxM.addEventListener('contextmenu', ev => ev.preventDefault());   // Control+click can land on the menu that just opened under the pointer
+  const isMac = /Mac/.test(navigator.platform);
   inner.addEventListener('contextmenu', ev => { if (ev.target.closest('.clip')) ev.preventDefault(); });
   function openCtx(ev, el) {
     const c = clips.find(x => x.k === el.dataset.k); if (!c || c.guide || readOnly || !onBg) return;
