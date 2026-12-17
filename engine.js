@@ -52,6 +52,12 @@ function loadMatte(m, onReady) {
 
 /* host: an element in the app. project: the parsed .planner file. src: object URL of the video. */
 /* v17.17: a B-roll layer = a real stock clip (e.broll). Right-click it on the timeline to swap in one of its alternatives (e.broll._pick = index in alts). */
+/* v17.25: give a <video> its clip. If the clip does not play, ask again for another way to it (try 1, then 2); onFail runs when none works */
+export function loadClip(vb, resolve, file, b, dead, onFail) {
+  let n = 0; const next = () => Promise.resolve(resolve(file, b, n)).then(u => { if (dead()) return; if (u) vb.src = u; else if (n < 2) { n++; next(); } else onFail && onFail(); }).catch(() => { if (!dead() && onFail) onFail(); });
+  vb.addEventListener('error', () => { if (dead() || !vb.getAttribute('src')) return; if (n < 2) { n++; next(); } else onFail && onFail(); });
+  next();
+}
 export function brollNow(e) { const b = e && e.broll; if (!b) return null; const i = b._pick; if (Number.isInteger(i) && i >= 0 && b.alts && b.alts[i]) return { ...b, ...b.alts[i] }; return b; }
 /* v17.18: Chrome ignores @font-face inside a shadow root, so the project's font
    rules (@import font CSS and @font-face) are also added to the page itself. */
@@ -104,7 +110,7 @@ export function createPreview(host, project, src, opts) {
     if (e.broll) { const b = brollNow(e), vb = document.createElement('video'); vb.className = 'brollV'; vb.muted = true; vb.playsInline = true; vb.preload = 'auto';
       vb.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:' + (b.fit || 'cover') + ';display:block;pointer-events:none' + (b.css ? ';' + b.css : '');
       d.prepend(vb); const r = { e, d, vb, b }; brolls.push(r);
-      if (b.file && opts.resolve) Promise.resolve(opts.resolve(b.file, b)).then(u => { if (u && !dead) { vb.src = u; vb.addEventListener('loadeddata', () => syncBroll(lt === undefined ? 0 : lt), { once: true }); } }).catch(() => {}); }
+      if (b.file && opts.resolve) { vb.addEventListener('loadeddata', () => { if (!dead) syncBroll(lt === undefined ? 0 : lt); }); loadClip(vb, opts.resolve, b.file, b, () => dead); } }
     if (e.three) { const cv = document.createElement('canvas'); cv.className = 'c3d'; cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none'; d.appendChild(cv); const r = { e, d, cv, inst: null }; threes.push(r); r.ready = start3(r); }
     const tr = /translate:\s*(-?[\d.]+)cqw\s+(-?[\d.]+)cqw/.exec(e.pos || ''), sc = /(?:^|;)\s*scale:\s*([\d.]+)/.exec(e.pos || '');
     base[e._k] = { x: tr ? +tr[1] : 0, y: tr ? +tr[2] : 0, s: sc ? +sc[1] : 1 }; };

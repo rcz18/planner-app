@@ -1,11 +1,11 @@
-import { createPreview, frameAR } from './engine.js?v=17.24';
-import { createTimeline, fmtTC } from './timeline.js?v=17.24';
-import { attachTools, wireMic } from './tools.js?v=17.24';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.24';
-import { wireRefs, refsText } from './refs.js?v=17.24';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.24';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.24';
-import { openProgress, sound, kindName } from './progress.js?v=17.24';
+import { createPreview, frameAR } from './engine.js?v=17.25';
+import { createTimeline, fmtTC } from './timeline.js?v=17.25';
+import { attachTools, wireMic } from './tools.js?v=17.25';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.25';
+import { wireRefs, refsText } from './refs.js?v=17.25';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.25';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.25';
+import { openProgress, sound, kindName } from './progress.js?v=17.25';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -161,6 +161,7 @@ function showLink(seq, need) {
 /* ---------- load a project / switch sequence ---------- */
 async function load(data) {
   tl && tl.destroy(); tools && tools.destroy(); tl = tools = null;
+  if (P && P.id !== data.id) { stockMap = null; mediaCache.clear(); }   // another project: its clips are not this one's
   P = data; P.sequences.forEach(s => { if (s.review && s.review.sent === undefined && s.review.approved) s.review.sent = keptSig(s); unsentWas[s.id] = s.review ? unsentCount(s) : 0; });
   P.sequences.forEach(s => { /* the project's frame size reaches every tab (kept out of the saved file) */
     if (P.frame) Object.defineProperty(s, '_frame', { value: P.frame, configurable: true, writable: true, enumerable: false });
@@ -1077,8 +1078,22 @@ async function addMedia(t) {
   return m;
 }
 /* v17.17: B-roll files (and their thumbnails) live in the project folder, e.g. "Planner App/broll/P2 gym 01.mp4" */
-const brollSrc = (f, b) => { const st = stockEntry(b); if (st) return stockSrc(st).then(u => u || brollSrc(f));   // v17.23: the approved original
-  return f ? (/^(data:|blob:|https?:)/.test(f) ? f : mediaSrc({ id: f, file: f })) : ''; };
+/* v17.25: "again" = how many ways already failed for this clip (0, 1, 2), see loadClip in engine.js */
+async function brollSrc(f, b, again = 0) {
+  const st = stockEntry(b);   // v17.23: the approved original
+  if (st && again < 2) { if (again) { mediaCache.delete('stock:' + st.play); await helperFresh(); } const u = await stockSrc(st); if (u) return u; }
+  if (!f) return ''; if (/^(data:|blob:|https?:)/.test(f)) return f;
+  if (!again) { const u = await mediaSrc({ id: f, file: f }); if (u) return u; }
+  return helperClip(f, again); }
+/* a clip in the project's Downloads that the linked folder cannot give (it is often only "Planner App"): the helper plays it.
+   First the file itself; if that does not play (codec, old link after a helper restart), its light H.264 copy */
+let freshT = 0, freshP = null;
+const helperFresh = () => { if (!freshP || Date.now() - freshT > 3000) { freshT = Date.now(); freshP = helperPing(); } return freshP; };
+async function helperClip(f, again) {
+  const rel = String(f).replace(/\\/g, '/'); if (!fh || !/^Downloads\/.+\.(mp4|m4v|mov|webm|mkv)$/i.test(rel)) return '';
+  if (again || !(helper && helper.mediaToken)) await helperFresh();
+  if (!fh || !P || !helper || !helper.stock || !helper.mediaToken) return '';
+  return `${HELPER}/media?file=${encodeURIComponent(fh.name)}&project=${encodeURIComponent(P.id)}&p=${encodeURIComponent(again ? 'preview-cache/' + rel + '.mp4' : rel)}&t=${helper.mediaToken}`; }
 const speakerName = () => (S && S.speaker) || P.speaker || (/impact/i.test((P.name || '') + ' ' + (P.client || '')) ? 'Richard' : 'the speaker');
 async function mediaSrc(m) { const key = m.file || m.id; if (m.data) return m.data; if (mediaCache.has(key)) return mediaCache.get(key); if (mediaCache.has(m.id)) return mediaCache.get(m.id);
   const baseId = String(m.id).replace(/^p\d+/, ''); if (mediaCache.has(baseId)) return mediaCache.get(baseId);

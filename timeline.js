@@ -1,7 +1,7 @@
 /* Premiere-style timeline: ruler, beats, words, V tracks (text / animation / scene), V1 video,
    camera keyframes and A1 audio. Drag a clip to move it, drag its edges to trim. */
-import { camAt, offOf, brollNow, bezEase } from './engine.js?v=17.24';
-import { wireMic } from './tools.js?v=17.24';
+import { camAt, offOf, brollNow, bezEase, loadClip } from './engine.js?v=17.25';
+import { wireMic } from './tools.js?v=17.25';
 const FPS = 30;
 export const fmtTC = t => { t = Math.max(0, t); const f = Math.round(t * FPS), s = Math.floor(f / FPS), fr = f % FPS; return '00:00:' + String(s).padStart(2, '0') + ':' + String(fr).padStart(2, '0'); };
 const fmtS = t => t.toFixed(2) + ' s';
@@ -465,25 +465,37 @@ export function createTimeline(box, project, pv, opts = {}) {
 
   /* right-click a layer: Background (behind the speaker, Roto plate) or Foreground (in front, Graphics); a 🎞 B-roll clip also lists its alternatives */
   const ctxM = box.querySelector('.tlCtx'); let ctxKeys = null;
-  const closeCtx = () => { ctxM.hidden = true; ctxKeys = null; };
+  let ctxN = 0;   // counts menus, so a picture that arrives late never lands in the next one
+  const closeCtx = () => { ctxN++; ctxM.hidden = true; ctxKeys = null; ctxM.querySelectorAll('video').forEach(v => { v.removeAttribute('src'); v.load(); v.remove(); }); };
+  /* v17.25: the picture of a B-roll option. Its own thumbnail when that still opens (Envato's expire), else a frame of the clip itself; until then the blue box stays */
+  function altThumb(dot, x) {
+    const id = ctxN, gone = () => id !== ctxN, show = el => { if (!gone()) dot.replaceWith(el); };
+    const frame = () => { if (gone() || !x.file || !opts.resolve) return;
+      const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto';
+      v.addEventListener('loadedmetadata', () => { v.currentTime = Math.min(Math.max(0.1, +x.at || 0), Math.max(0, (v.duration || 1) - 0.1)); });
+      v.addEventListener('seeked', () => show(v), { once: true });
+      loadClip(v, opts.resolve, x.file, x, gone); };
+    if (!x.thumb || !opts.resolve) return frame();
+    Promise.resolve(opts.resolve(x.thumb)).then(u => { if (gone()) return; if (!u) return frame();
+      const im = new Image(); im.alt = ''; im.onload = () => show(im); im.onerror = frame; im.src = u; }).catch(frame); }
   ctxM.addEventListener('contextmenu', ev => ev.preventDefault());   // Control+click can land on the menu that just opened under the pointer
   const isMac = /Mac/.test(navigator.platform);
   inner.addEventListener('contextmenu', ev => { if (ev.target.closest('.clip')) ev.preventDefault(); });
   function openCtx(ev, el) {
     const c = clips.find(x => x.k === el.dataset.k); if (!c || c.guide || readOnly || !onBg) return;
     if (!sels.has(c)) select(c);
-    const list = [...sels].filter(x => !x.guide); ctxKeys = list.map(x => x.k); const allBg = list.every(x => x.bg), allFg = list.every(x => !x.bg);
+    closeCtx(); const list = [...sels].filter(x => !x.guide); ctxKeys = list.map(x => x.k); const allBg = list.every(x => x.bg), allFg = list.every(x => !x.bg);
     const n = list.length > 1 ? ` <small>${list.length} layers</small>` : '';
     const who = (opts.speaker || 'the speaker');
     ctxM.innerHTML = altsHTML(list.length === 1 ? c : null) + `<button type="button" data-bg="1" class="${allBg ? 'on' : ''}"><i class="dot bgd"></i>Background${n}<em>behind ${esc(who)} · its own layer in Premiere</em></button>` +
       `<button type="button" data-bg="0" class="${allFg ? 'on' : ''}"><i class="dot fgd"></i>Foreground${n}<em>in front of ${esc(who)} · Graphics</em></button>`;
-    ctxM.querySelectorAll('img[data-thumb]').forEach(im => { const f = im.dataset.thumb; if (opts.resolve) Promise.resolve(opts.resolve(f)).then(u => { if (u) im.src = u; }).catch(() => {}); });
+    { const B = list.length === 1 && c.e && c.e.broll; if (B) ctxM.querySelectorAll('[data-alt]').forEach(a => { const i = +a.dataset.alt, dot = a.querySelector('.brd'); if (dot) altThumb(dot, i < 0 ? B : B.alts[i]); }); }
     ctxM.hidden = false; const bx = box.getBoundingClientRect(), mw = ctxM.offsetWidth || 260, mh = ctxM.offsetHeight || 80;
     ctxM.style.left = Math.max(4, Math.min(bx.width - mw - 4, ev.clientX - bx.left)) + 'px'; ctxM.style.top = Math.max(4, Math.min(bx.height - mh - 4, ev.clientY - bx.top)) + 'px'; }
   /* v17.17: B-roll alternatives (right-click a 🎞 clip): the first row is Claude's pick, the rest are the other options; click one to swap it in */
   function altsHTML(c) { const e = c && c.e, B = e && e.broll; if (!B || !B.alts || !B.alts.length || !opts.onSwap) return '';
     const cur = Number.isInteger(B._pick) ? B._pick : -1;
-    const row = (x, i) => `<button type="button" class="alt${i === cur ? ' on' : ''}" data-alt="${i}">${x.thumb ? `<img alt="" data-thumb="${esc(x.thumb)}">` : '<i class="dot brd"></i>'}<span>${esc(x.name || (x.file || '').split('/').pop() || 'clip')}${i < 0 ? ' <small>Claude\'s pick</small>' : ''}</span><em>${esc([x.src, x.why].filter(Boolean).join(' · '))}</em></button>`;
+    const row = (x, i) => `<button type="button" class="alt${i === cur ? ' on' : ''}" data-alt="${i}"><i class="dot brd"></i><span>${esc(x.name || (x.file || '').split('/').pop() || 'clip')}${i < 0 ? ' <small>Claude\'s pick</small>' : ''}</span><em>${esc([x.src, x.why].filter(Boolean).join(' · '))}</em></button>`;
     return `<div class="ctxHead">B-roll · ${B.alts.length + 1} options</div>` + row(B, -1) + B.alts.map(row).join('') + '<hr>'; }
   ctxM.addEventListener('click', ev => { const a = ev.target.closest('[data-alt]'); if (a) { const ks = ctxKeys; closeCtx(); if (ks && ks.length === 1 && opts.onSwap) opts.onSwap(ks[0], +a.dataset.alt); return; }
     const b = ev.target.closest('[data-bg]'); if (!b) return; const ks = ctxKeys; closeCtx(); if (ks && ks.length) onBg(ks, b.dataset.bg === '1'); });
