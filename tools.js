@@ -1,5 +1,5 @@
 /* Preview tools: Move / Resize, Zoom / Pan (your camera keys), Draw (+ comment), Dictate. */
-import { camAt, frameWH } from './engine.js?v=17.25';
+import { camAt, frameWH } from './engine.js?v=17.26';
 const FPS = 30;
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -245,7 +245,7 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
   const shotOf = sk => snapshot(fr, root, v, sk);
   function closeDraw() { canvas && canvas.remove(); dbar && dbar.remove(); canvas = dbar = null; }
   function paintDrawings() {
-    document.querySelectorAll('.beat').forEach(card => { const id = card.dataset.id, list = R.drawings.map((d, i) => [d, i]).filter(([d]) => d.beat === id);
+    document.querySelectorAll('.beat').forEach(card => { const id = card.dataset.id, ids = (card.dataset.ids || id).split(' '), list = R.drawings.map((d, i) => [d, i]).filter(([d]) => ids.includes(d.beat));
       let box = card.querySelector('.drawings'); if (!box) { box = document.createElement('div'); box.className = 'drawings'; card.appendChild(box); }
       box.innerHTML = list.map(([d, i]) => `<figure><img src="${d.shot || d.png}" alt="drawing at ${d.t.toFixed(1)} s" title="Go to ${d.t.toFixed(2)} s" data-t="${d.t}"><figcaption>${d.t.toFixed(1)} s · ${esc(d.note || 'no comment')}</figcaption><button type="button" data-del="${i}" title="Delete">✕</button></figure>`).join('');
       box.onclick = e => { if (e.target.dataset.del !== undefined) { R.drawings.splice(+e.target.dataset.del, 1); changed(); paintDrawings(); } else if (e.target.dataset.t) tl.seek(+e.target.dataset.t); }; });

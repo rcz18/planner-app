@@ -86,6 +86,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}.dlgBtns{display:flex;justify-content
 .tlRuler span{position:absolute;top:3px;transform:translateX(3px);font:400 9.5px/1 "Roboto Mono",monospace;color:#9a9aa6;white-space:nowrap}
 .tlLane{position:relative;border-bottom:1px solid #26262c}
 .trBeats .bt{position:absolute;top:3px;bottom:3px;border-radius:4px;font-size:10px;color:#111;overflow:hidden;white-space:nowrap;padding:2px 6px;border-right:2px solid #1d1d21}
+.trBeats .bt{cursor:pointer}.trBeats .bt:hover{filter:brightness(1.1)}.trBeats .bt.sel{box-shadow:0 0 0 2px #fff;z-index:1;font-weight:700}
+.tlCtx button:disabled{opacity:.6;cursor:default}.tlCtx .dot.jn{font:normal 12px/12px Roboto;border:0}
 .bt.b0{background:#FFB070}.bt.b1{background:#8fb3ff}.bt.b2{background:#b9e48a}.bt.b3{background:#e9a3e0}
 .trWords .wd{position:absolute;top:2px;bottom:2px;font-size:10px;color:#cfcfd8;background:#2a2a31;border-radius:3px;padding:1px 3px;overflow:hidden;white-space:nowrap;border-left:1px solid #50505c}
 .clip{position:absolute;top:2px;bottom:2px;border-radius:5px;overflow:hidden;white-space:nowrap;font:500 11px/1 Roboto,sans-serif;display:flex;align-items:center}

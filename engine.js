@@ -37,6 +37,16 @@ export function camAt(cam, t, bounds) {
   let f = easeF(n[6], Math.min(1, Math.max(0, (t - k[0]) / (n[0] - k[0]))));
   const o = k.map((v, j) => j > 0 && j < 5 ? v + (n[j] - v) * f : v); o[7] = (k[7] || 0) + ((n[7] || 0) - (k[7] || 0)) * f; return o;
 }
+/* v17.26: joined beats. seq.joins = [["b3","b4"], …]: beats next to each other that the user made one. The plan keeps its own beats
+   (their cuts, camera, scenes and element keys stay as they are); the app shows each group as one beat, named after its first one */
+export function joinGroups(beats, joins) { const out = [], J = Array.isArray(joins) ? joins : [];
+  for (let i = 0; i < beats.length;) { const j = J.find(x => Array.isArray(x) && x[0] === beats[i].id); let n = 1;
+    if (j) while (n < j.length && beats[i + n] && beats[i + n].id === j[n]) n++;
+    const bs = beats.slice(i, i + n), a = bs[0], z = bs[n - 1], uniq = k => [...new Set(bs.map(b => b[k]).filter(Boolean))];
+    out.push(n === 1 ? { id: a.id, ids: [a.id], label: a.id, t0: a.t0, t1: a.t1, title: a.title, what: a.what, kind: a.kind }
+      : { id: a.id, ids: bs.map(b => b.id), label: a.id + '–' + z.id, t0: a.t0, t1: z.t1, title: uniq('title').join(' + '), what: uniq('what').join(' · '), kind: a.kind });
+    i += n; }
+  return out; }
 /* a layer can be switched off (Shift+E in the timeline): e.off in the plan, e._off = what the timeline shows now */
 export const offOf = e => e._off !== undefined ? !!e._off : !!e.off;
 const grayAt = (all, t) => all.some(b => (b.gray || []).some(g => t >= g[0] && t < g[1]));

@@ -71,6 +71,9 @@ def mentioned(s):
             whole = True
     if R.get('idea') or R.get('media') or not got:
         whole = True
+    for j in s.get('joins') or []:   # beats the user joined are one beat: one of them means all of them
+        if got & {str(x) for x in j}:
+            got |= {str(x) for x in j} & ids
     return got, whole
 
 
@@ -103,6 +106,7 @@ def extract(planner, part, out):
         'planner': str(planner), 'part': s.get('name') or s['id'], 'seqId': s['id'], 'version': s.get('version'), 'requestAt': (P.get('request') or {}).get('at'),
         'only': pick, 'wholePart': whole, 'fps': s.get('fps') or P.get('fps'), 'duration': s.get('duration'), 'frame': P.get('frame'),
         'brand': P.get('brand'), 'css': s.get('css'), 'beats': beats, 'review': review, 'timeline': s.get('timeline') or {},
+        'joins': s.get('joins') or [],
         'otherBeats': [{'id': b['id'], 't0': b.get('t0'), 't1': b.get('t1'), 'title': b.get('title')} for b in s['beats'] if str(b['id']) not in pick],
     }
     F = pictures(F, out, [0])

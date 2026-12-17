@@ -1,11 +1,11 @@
-import { createPreview, frameAR } from './engine.js?v=17.25';
-import { createTimeline, fmtTC } from './timeline.js?v=17.25';
-import { attachTools, wireMic } from './tools.js?v=17.25';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.25';
-import { wireRefs, refsText } from './refs.js?v=17.25';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.25';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.25';
-import { openProgress, sound, kindName } from './progress.js?v=17.25';
+import { createPreview, frameAR, joinGroups } from './engine.js?v=17.26';
+import { createTimeline, fmtTC } from './timeline.js?v=17.26';
+import { attachTools, wireMic } from './tools.js?v=17.26';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.26';
+import { wireRefs, refsText } from './refs.js?v=17.26';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.26';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.26';
+import { openProgress, sound, kindName } from './progress.js?v=17.26';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -26,7 +26,7 @@ const orig = {};         // Claude's plan per sequence, saved back unchanged
 let fh = null, savedSig = '';
 let pv = null, tl = null, tools = null, mediaURL = null, refs = null;
 
-const sig = () => P ? JSON.stringify([P.sequences.filter(s => !s.mirror).map(s => [s.review, s.timeline]), P.brand || null]) : '';
+const sig = () => P ? JSON.stringify([P.sequences.filter(s => !s.mirror).map(s => [s.review, s.timeline, s.joins || []]), P.brand || null]) : '';
 let brandBase = 'null';   // the brand as it was last read from / written to the file (so Claude's brand updates come in when you haven't edited it)
 const dirty = () => P && sig() !== savedSig;
 function status(t) { if (t) console.log('[Planner]', t); $('#msg').textContent = t || ''; clearTimeout(status._t); if (t) status._t = setTimeout(() => $('#msg').textContent = '', 7000); }
@@ -76,7 +76,7 @@ async function mergeDisk(request, keep) {
     const x = P.sequences[i]; if (x.mirror || (keep && keep.has(x.id)) || seqKey({ ...x, beats: orig[x.id] }) === seqKey(ds)) return;
     if (mine.has(x.id) || editCount(x)) { ds.review = x.review; ds.timeline = x.timeline; }
     if (x.history && x.history.length && !(ds.history && ds.history.length >= x.history.length)) ds.history = x.history;
-    orig[ds.id] = JSON.parse(JSON.stringify(ds.beats)); P.sequences[i] = ds; delete last[ds.id]; if (x === S) { S = ds; cur = true; } });
+    keepJoins(x, ds); orig[ds.id] = JSON.parse(JSON.stringify(ds.beats)); P.sequences[i] = ds; delete last[ds.id]; if (x === S) { S = ds; cur = true; } });
   return cur;
 }
 async function save(request, keep) {
@@ -214,7 +214,7 @@ function mount(file) {
   tl = createTimeline($('#timeline'), S, pv, { onChange: changedNow, onUndo: undo, status,
     onMedia: (k, m) => { if (!tools) return; if (k === 'move') tools.sync(); else if (k === 'select' && !ro) { tools.use('move'); tools.pick('m:' + m.id); } },
     onSelect: (keys, main) => { if (!tools || ro) return; if (keys.length) tools.use('move'); tools.selectKeys(keys, main); },
-    onLayers: ro ? null : setLayerOrder, onBg: ro ? null : setBg, onDelete: ro ? null : deleteLayer, onAddLayer: ro ? null : addLayer, onMute: ro ? null : muteLayers, onSwap: ro ? null : setSwap, resolve: brollSrc, speaker: speakerName(), ro });
+    onLayers: ro ? null : setLayerOrder, onBg: ro ? null : setBg, onDelete: ro ? null : deleteLayer, onAddLayer: ro ? null : addLayer, onMute: ro ? null : muteLayers, onSwap: ro ? null : setSwap, onJoin: ro ? null : joinBeats, onSplit: ro ? null : splitBeats, onBeat: id => { const c = document.querySelector(`.beat[data-id="${CSS.escape(id)}"]`); if (c) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, resolve: brollSrc, speaker: speakerName(), ro });
   tools = attachTools({ P: S, pv, tl, host: $('#monitor'), bar: $('#tools'), hint: $('#toolHint'), onChange: changedNow, onAddMedia: addMedia, mediaSrc, onDelete: ro ? null : deleteLayer });
   $('#tools').hidden = !!S.mirror; if (S.mirror) $('#toolHint').textContent = 'View only: this tab shows P1–P8 back to back, with every change you make in those tabs.';
   pv.video.addEventListener('loadedmetadata', () => fitFrameToVideo(pv && pv.video), { once: true });
@@ -253,6 +253,21 @@ function setSwap(k, i) { if (!S || S.mirror || !k) return; const [bid, ix] = k.s
   if (!e || !e.broll) return; const L = S.review.layers ||= {}; L.swap ||= {};
   if (i < 0) delete L.swap[k]; else L.swap[k] = i; cleanLayers(S.review); changedNow(); remount(k);
   const x = i < 0 ? e.broll : e.broll.alts[i]; status(`B-roll: ${(x && (x.name || (x.file || '').split('/').pop())) || 'clip'}${i < 0 ? " (Claude's pick)" : ''} · Ctrl+Z to undo`); }
+/* v17.26 Join beats (timeline): seq.joins groups neighbours into one beat; its note, pick and 📎 live on the first beat's id */
+const keepJoins = (old, nu) => { const a = JSON.stringify((old && old.joins) || []), b = JSON.stringify(nu.joins || []); if (a === b || nu.mirror) return false; if (a === '[]') delete nu.joins; else nu.joins = JSON.parse(a); return true; };
+const repaintJoins = () => { tl && tl.redraw(); paintBeats(); tools && tools.sync && tools.sync(); };
+function joinBeats(ids) { if (!S || S.mirror || !ids || ids.length < 2) return; const R = S.review, a = ids[0];
+  S.joins = (S.joins || []).filter(j => !j.some(x => ids.includes(x))).concat([ids]);
+  const note = ids.map(x => (R.notes[x] || '').trim()).filter(Boolean).join('\n'), pick = ids.map(x => R.picks[x]).find(Boolean);
+  ids.forEach(x => { delete R.notes[x]; delete R.picks[x]; }); if (note) R.notes[a] = note; if (pick) R.picks[a] = pick;
+  if (R.refs) { const all = ids.flatMap(x => R.refs['beat:' + x] || []); ids.forEach(x => delete R.refs['beat:' + x]); if (all.length) R.refs['beat:' + a] = all; }
+  changedNow(); repaintJoins(); status(`${ids.join(' + ')} joined into one beat · Ctrl+Z to undo`); }
+function splitBeats(id) { if (!S || S.mirror) return; const j = (S.joins || []).find(x => x.includes(id)); if (!j) return;
+  S.joins = S.joins.filter(x => x !== j); if (!S.joins.length) delete S.joins;
+  changedNow(); repaintJoins(); status(`Split back into ${j.join(', ')} · Ctrl+Z to undo`); }
+const joinedTo = (s, id) => { const g = joinGroups(orig[s.id] || [], s.joins).find(x => x.ids.includes(id)); return g && g.ids.length > 1 ? g : null; };
+function joinText(s) { const G = joinGroups(orig[s.id] || [], s.joins).filter(g => g.ids.length > 1); if (!G.length) return [];
+  return ['Joined beats (I made each of these ONE beat: one idea, one continuous design over its whole time; the pick and note on its first beat are for all of it): ' + G.map(g => `${g.ids.join(' + ')} = ${g.t0.toFixed(2)}–${(+g.t1).toFixed(2)} s`).join('; ') + '. Keep the beat ids, their t0 / t1, cut and scene, and the "joins" field as they are.']; }
 function setLayerOrder(order, k) { if (!S || S.mirror) return; (S.review.layers ||= {}).order = order; changedNow(); remount(k); status('Layer moved · Ctrl+Z to undo'); }
 function deleteLayer(ks) { if (!S || S.mirror || !ks) return; const R = S.review; ks = [].concat(ks); let n = 0;
   ks.forEach(k => {
@@ -302,7 +317,7 @@ async function refreshFull() {
       (data ? data.sequences : []).forEach(s => { if (s.mirror) return; const i = P.sequences.findIndex(x => x.id === s.id);
         if (i < 0) { orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences.push(s); n++; return; }
         const x = P.sequences[i]; if (unsentCount(x) || JSON.stringify([x.version, orig[x.id]]) === JSON.stringify([s.version, s.beats])) return;
-        orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences[i] = s; settle(s); delete last[s.id]; delete hist[s.id]; delete redo[s.id]; n++; });
+        keepJoins(x, s); orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences[i] = s; settle(s); delete last[s.id]; delete hist[s.id]; delete redo[s.id]; n++; });
       lastFileStamp = f.lastModified;
     } catch (e) { status('Could not read the project file: ' + e.message); } }
   if (!wasDirty) savedSig = sig();
@@ -488,7 +503,8 @@ async function pullNewSequences() {
   const key = s => JSON.stringify([s.version, s.badge, s.beats, s.css, s.media, s.suggest || null, s.ideas || null, s.mirror || null]);
   const done = s => { const j = jobs[(s.name || s.id).toLowerCase()]; return j && j.state === 'done'; };
   const updated = data.sequences.filter(s => { const x = P.sequences.find(y => y.id === s.id); return x && (done(s) || x.mirror || s.mirror || !unsentCount(x)) && key({ ...x, beats: orig[x.id] }) !== key(s); });
-  updated.forEach(s => { const i = P.sequences.findIndex(x => x.id === s.id); orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences[i] = s; settle(s); delete last[s.id]; delete hist[s.id]; delete redo[s.id]; });
+  let joinsNew = false;   // joins you have not saved yet stay "not saved"
+  updated.forEach(s => { const i = P.sequences.findIndex(x => x.id === s.id); if (keepJoins(P.sequences[i], s)) joinsNew = true; orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences[i] = s; settle(s); delete last[s.id]; delete hist[s.id]; delete redo[s.id]; });
   const ik = pendingIdeas && updated.find(s => s.id === pendingIdeas);
   if (ik) { pendingIdeas = null; savedSig = sig(); await switchSeq(ik.id); setTimeout(() => startIdeas(), 300);
     const n = ik.name || ik.id.toUpperCase(); status(`4 suggestions for ${n} are ready ✓`); $('#sendMsg').innerHTML = `<b>4 suggestions for ${esc(n)}</b> are ready ✓`; }
@@ -496,7 +512,7 @@ async function pullNewSequences() {
   if (ik) {} else if (lk) { const want = pendingLook; pendingLook = null; savedSig = sig(); await switchSeq(lk.id); const b = orig[lk.id].find(x => x.id === want.beat);
     if (b) setTimeout(() => startDirect(b.id), 300);
     const n = lk.name || lk.id.toUpperCase(); status(`Looks for ${n} ${want.beat} are ready ✓`); $('#sendMsg').innerHTML = `<b>Looks for ${esc(n)} ${esc(want.beat)}</b> are ready ✓`; }
-  else if (updated.length) { savedSig = sig(); const u = updated.find(s => s.id === S.id) || updated[0];
+  else if (updated.length) { savedSig = joinsNew ? '' : sig(); const u = updated.find(s => s.id === S.id) || updated[0];
     await switchSeq(u.id); setTimeout(() => pv && pv.playFrom(0), 400);
     const n = u.name || u.id.toUpperCase(); status(`${n} ${u.version || ''} is ready ✓`);
     $('#sendMsg').innerHTML = `<b>${esc(n)} ${esc(u.version || '')}</b> is ready ✓ playing it now.`; }
@@ -676,9 +692,9 @@ async function askBrand(note) {
 function paintBeats() {
   setTimeout(() => refs && refs.refresh(), 0);
   const R = S.review; paintDirectBtn(); paintIdeasBtn();
-  $('#beats').innerHTML = orig[S.id].map(b => `
-    <article class="beat" data-id="${b.id}" data-t0="${b.t0}" data-t1="${b.t1}">
-      <header><button type="button" class="playBeat" title="Play this beat">▶</button><span class="tc">${fmtTC(b.t0).slice(6)}</span><b>${esc(b.id)}</b><span class="kind ${esc(b.kind)}">${esc(b.kind || '')}</span></header>
+  $('#beats').innerHTML = joinGroups(orig[S.id], S.joins).map(b => `
+    <article class="beat" data-id="${b.id}" data-ids="${esc(b.ids.join(' '))}" data-t0="${b.t0}" data-t1="${b.t1}">
+      <header><button type="button" class="playBeat" title="Play this beat">▶</button><span class="tc">${fmtTC(b.t0).slice(6)}</span><b>${b.ids.length > 1 ? '🔗 ' : ''}${esc(b.label)}</b><span class="kind ${esc(b.kind)}">${esc(b.kind || '')}</span></header>
       <h4>${esc(b.title)}</h4>
       ${b.what ? `<p class="what">${esc(b.what)}</p>` : ''}
       <div class="picks" role="group" aria-label="Your pick">
@@ -707,7 +723,8 @@ const seqName = () => S.name || S.id.toUpperCase();
 function summary(kind) {
   const R = S.review;
   const L = [`${kind === 'apply' ? `Apply ${seqName()} to sequence (this version is approved). RENDER SIZE: ${frameSizeText()}.` : `Revise ${seqName()} plan.`} (${S.version || ''}) My picks and notes:`];
-  orig[S.id].forEach(b => L.push(`${b.id} (${b.title}): ${R.picks[b.id] || 'no pick'}${R.notes[b.id] ? ' · note: ' + R.notes[b.id].trim() : ''}${tl ? tl.changesText(b.id) : ''}${tools ? tools.text(b.id) : ''}${lookText(S, b.id)}`));
+  orig[S.id].forEach(b => L.push(`${b.id} (${b.title}): ${R.picks[b.id] || ((g => g && g.id !== b.id ? 'joined with ' + g.id : 'no pick')(joinedTo(S, b.id)))}${R.notes[b.id] ? ' · note: ' + R.notes[b.id].trim() : ''}${tl ? tl.changesText(b.id) : ''}${tools ? tools.text(b.id) : ''}${lookText(S, b.id)}`));
+  joinText(S).forEach(x => L.push(x));
   directText(S).forEach(x => L.push(x));
   if (ideaText(S)) L.push(ideaText(S));
   mediaText(S).forEach(x => L.push(x));
@@ -907,7 +924,7 @@ function marksText(s) { const list = ((s.review || {}).marks || []).filter(m => 
   const bs = orig[s.id] || s.beats || [];
   return ['Markers (do each one at exactly its time, then remove that marker from review.marks; keep markers that have no note): ' + list.map(m => { const b = bs.find(x => m.t >= x.t0 && m.t < x.t1); return `[marker ${m.id}] ${m.t.toFixed(2)} s${b ? ' (' + b.id + ')' : ''}: ${m.note.trim()}`; }).join(' | ')]; }
 const hist = {}, redo = {}, last = {};
-const snap = s => JSON.stringify({ review: s.review, timeline: s.timeline });
+const snap = s => JSON.stringify({ review: s.review, timeline: s.timeline, joins: s.joins });
 const typing = () => { const a = document.activeElement; return a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && /^(text|search|)$/.test(a.type || ''))); };
 const unsentWas = {};
 function checkpoint(force) {
@@ -924,6 +941,7 @@ function restore(str) {
   const o = JSON.parse(str), lay0 = JSON.stringify(S.review.layers || null);
   Object.keys(S.timeline).forEach(k => delete S.timeline[k]); Object.assign(S.timeline, o.timeline);
   Object.keys(S.review).forEach(k => delete S.review[k]); Object.assign(S.review, o.review);
+  if (o.joins) S.joins = o.joins; else delete S.joins;
   last[S.id] = str; refs && refs.refresh(); if (JSON.stringify(S.review.layers || null) !== lay0) remount(); else { tl && tl.sync && tl.sync(); tools && tools.sync && tools.sync(); } paintBeats(); paintApprove(); paintStock(); paintTitle();
 }
 function undo() { if (!S || S.mirror) return; checkpoint(true); const h = hist[S.id] || []; if (!h.length) { status('Nothing to undo'); return; }
@@ -958,8 +976,9 @@ function deriveBeats(F) {
 }
 function deriveMirror(F) {
   const nb = deriveBeats(F); if (nb) { F.beats = nb; orig[F.id] = JSON.parse(JSON.stringify(nb)); }
-  const R = F.review; R.moves = {}; R.cams = []; R.media = []; R.picks = {}; R.notes = {}; R.drawings = []; R.direct = { note: '', shots: [] }; R.looks = {}; R.idea = ''; R.general = ''; R.marks = []; R.layers = {}; F.timeline = {};
+  const R = F.review; R.moves = {}; R.cams = []; R.media = []; R.picks = {}; R.notes = {}; R.drawings = []; R.direct = { note: '', shots: [] }; R.looks = {}; R.idea = ''; R.general = ''; R.marks = []; R.layers = {}; F.timeline = {}; delete F.joins;
   (F.mirror || []).forEach(m => { const src = P.sequences.find(s => s.id === m.seq); if (!src) return; const off = +m.offset || 0, pre = m.prefix || '';
+    (src.joins || []).forEach(j => (F.joins ||= []).push(j.map(x => pre + x)));
     Object.entries(src.review.moves || {}).forEach(([k, v]) => { R.moves[pre + k] = { ...v }; });
     Object.entries(src.timeline || {}).forEach(([k, v]) => { F.timeline[pre + k] = { in: +(v.in + off).toFixed(3), out: +(v.out + off).toFixed(3), off: v.off || 0 }; });
     (src.review.cams || []).forEach(c => R.cams.push({ ...c, t: +(c.t + off).toFixed(3) }));
@@ -1112,6 +1131,7 @@ function seqText(s) {
     (r.drawings || []).filter(d => d.beat === b.id).forEach(d => bits.push(`drawing at 0:${d.t.toFixed(1)}${d.note ? ': ' + d.note : ''} (sketch in project file)`));
     { const lt = lookText(s, b.id); if (lt) bits.push(lt.slice(3)); }
     if (bits.length) L.push(`${b.id} (${b.title}): ${bits.join(' · ')}`); });
+  joinText(s).forEach(x => L.push(x));
   directText(s).forEach(x => L.push(x));
   if (ideaText(s)) L.push(ideaText(s));
   mediaText(s).forEach(x => L.push(x));
