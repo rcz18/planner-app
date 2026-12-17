@@ -1,11 +1,11 @@
-import { createPreview, frameAR, joinGroups } from './engine.js?v=17.26';
-import { createTimeline, fmtTC } from './timeline.js?v=17.26';
-import { attachTools, wireMic } from './tools.js?v=17.26';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.26';
-import { wireRefs, refsText } from './refs.js?v=17.26';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.26';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.26';
-import { openProgress, sound, kindName } from './progress.js?v=17.26';
+import { createPreview, frameAR, joinGroups } from './engine.js?v=17.27';
+import { createTimeline, fmtTC } from './timeline.js?v=17.27';
+import { attachTools, wireMic } from './tools.js?v=17.27';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.27';
+import { wireRefs, refsText } from './refs.js?v=17.27';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.27';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.27';
+import { openProgress, sound, kindName } from './progress.js?v=17.27';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -214,7 +214,7 @@ function mount(file) {
   tl = createTimeline($('#timeline'), S, pv, { onChange: changedNow, onUndo: undo, status,
     onMedia: (k, m) => { if (!tools) return; if (k === 'move') tools.sync(); else if (k === 'select' && !ro) { tools.use('move'); tools.pick('m:' + m.id); } },
     onSelect: (keys, main) => { if (!tools || ro) return; if (keys.length) tools.use('move'); tools.selectKeys(keys, main); },
-    onLayers: ro ? null : setLayerOrder, onBg: ro ? null : setBg, onDelete: ro ? null : deleteLayer, onAddLayer: ro ? null : addLayer, onMute: ro ? null : muteLayers, onSwap: ro ? null : setSwap, onJoin: ro ? null : joinBeats, onSplit: ro ? null : splitBeats, onBeat: id => { const c = document.querySelector(`.beat[data-id="${CSS.escape(id)}"]`); if (c) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, resolve: brollSrc, speaker: speakerName(), ro });
+    onLayers: ro ? null : setLayerOrder, onBg: ro ? null : setBg, onDelete: ro ? null : deleteLayer, onAddLayer: ro ? null : addLayer, onMute: ro ? null : muteLayers, onSwap: ro ? null : setSwap, onLayout: ro ? null : setLayout, onJoin: ro ? null : joinBeats, onSplit: ro ? null : splitBeats, onBeat: id => { const c = document.querySelector(`.beat[data-id="${CSS.escape(id)}"]`); if (c) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, resolve: brollSrc, speaker: speakerName(), ro });
   tools = attachTools({ P: S, pv, tl, host: $('#monitor'), bar: $('#tools'), hint: $('#toolHint'), onChange: changedNow, onAddMedia: addMedia, mediaSrc, onDelete: ro ? null : deleteLayer });
   $('#tools').hidden = !!S.mirror; if (S.mirror) $('#toolHint').textContent = 'View only: this tab shows P1–P8 back to back, with every change you make in those tabs.';
   pv.video.addEventListener('loadedmetadata', () => fitFrameToVideo(pv && pv.video), { once: true });
@@ -236,16 +236,17 @@ function applyLayers(beats, L) { if (!L) return beats;
   /* Mute (Shift+E): every key in L.mute is switched the other way from the plan (off ↔ on) */
   if (mute.size) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (mute.has(k)) e._off = !e.off; }));
   return beats; }
-const cleanLayers = R => { const L = R.layers; if (!L) return; ['deleted', 'added', 'order', 'mute', 'bg'].forEach(x => { if (L[x] && !L[x].length) delete L[x]; }); if (L.swap && !Object.keys(L.swap).length) delete L.swap; if (!Object.keys(L).length) delete R.layers; };
+const cleanLayers = R => { const L = R.layers; if (!L) return; ['deleted', 'added', 'order', 'mute', 'bg'].forEach(x => { if (L[x] && !L[x].length) delete L[x]; }); ['swap', 'track'].forEach(x => { if (L[x] && !Object.keys(L[x]).length) delete L[x]; }); if (!Object.keys(L).length) delete R.layers; };
 /* rebuild the preview + timeline, keeping the time, the tool and the selection */
-function remount(k) { if (!S || !pv) return; const t = pv.time(), m = tools && tools.mode ? tools.mode() : '';
+function remount(k) { if (!S || !pv) return; const view = tl && tl.view ? tl.view() : null, t = pv.time(), m = tools && tools.mode ? tools.mode() : '';
   mount(KEEP); const go = () => pv.seek(t);
   go(); if (pv.video.readyState < 1) pv.video.addEventListener('loadedmetadata', go, { once: true });
-  if (m && tools) tools.use(m); if (k) { tl.selectKey && tl.selectKey(k); if (m === 'move' && tools) tools.pick(k); } }
+  if (m && tools) tools.use(m); if (k) { tl.selectKey && tl.selectKey(k); if (m === 'move' && tools) tools.pick(k); } if (view && tl) tl.setView(view); }
 /* right-click a layer: Background = behind Richard (Roto plate), Foreground = in front of him (Graphics) */
-function setBg(ks, toBg) { if (!S || S.mirror || !ks || !ks.length) return; const L = S.review.layers ||= {}; let n = 0;
+function flipBg(ks, toBg) { const L = S.review.layers ||= {}; let n = 0;
   const planBg = k => { if (k.startsWith('u:')) return false; const [bid, i] = k.split(':'); const b = (orig[S.id] || []).find(x => x.id === bid); return !!(b && b.els[+i] && b.els[+i].bg); };
-  ks.filter(k => !k.startsWith('m:')).forEach(k => { const list = L.bg ||= [], i = list.indexOf(k); if (toBg !== planBg(k)) { if (i < 0) list.push(k); } else if (i >= 0) list.splice(i, 1); n++; });
+  ks.filter(k => !k.startsWith('m:')).forEach(k => { const list = L.bg ||= [], i = list.indexOf(k); if (toBg !== planBg(k)) { if (i < 0) list.push(k); } else if (i >= 0) list.splice(i, 1); n++; }); return n; }
+function setBg(ks, toBg) { if (!S || S.mirror || !ks || !ks.length) return; const n = flipBg(ks, toBg), T = (S.review.layers || {}).track; if (T) ks.forEach(k => delete T[k]);
   if (!n) return; cleanLayers(S.review); changedNow(); remount(ks[0]);
   status((n > 1 ? n + ' layers' : 'Layer') + (toBg ? ' set to Background · behind Richard, its own layer in Premiere' : ' set to Foreground · in front of Richard (Graphics)') + ' · Ctrl+Z to undo'); }
 /* v17.17: right-click a 🎞 B-roll clip → pick one of its alternatives (i = index in broll.alts, -1 = back to Claude's pick) */
@@ -268,13 +269,17 @@ function splitBeats(id) { if (!S || S.mirror) return; const j = (S.joins || []).
 const joinedTo = (s, id) => { const g = joinGroups(orig[s.id] || [], s.joins).find(x => x.ids.includes(id)); return g && g.ids.length > 1 ? g : null; };
 function joinText(s) { const G = joinGroups(orig[s.id] || [], s.joins).filter(g => g.ids.length > 1); if (!G.length) return [];
   return ['Joined beats (I made each of these ONE beat: one idea, one continuous design over its whole time; the pick and note on its first beat are for all of it): ' + G.map(g => `${g.ids.join(' + ')} = ${g.t0.toFixed(2)}–${(+g.t1).toFixed(2)} s`).join('; ') + '. Keep the beat ids, their t0 / t1, cut and scene, and the "joins" field as they are.']; }
+/* v17.27: clips dragged to another track: their tracks, the layer order when it changed, and the side of the speaker (times are already in S.timeline) */
+function setLayout(o, k, msg) { if (!S || S.mirror) return; const L = S.review.layers ||= {};
+  (o.bg || []).forEach(([key, toBg]) => flipBg([key], toBg)); L.track = o.track; if (o.order) L.order = o.order;
+  cleanLayers(S.review); changedNow(); remount(k); status(msg || 'Layer moved · Ctrl+Z to undo'); }
 function setLayerOrder(order, k) { if (!S || S.mirror) return; (S.review.layers ||= {}).order = order; changedNow(); remount(k); status('Layer moved · Ctrl+Z to undo'); }
 function deleteLayer(ks) { if (!S || S.mirror || !ks) return; const R = S.review; ks = [].concat(ks); let n = 0;
   ks.forEach(k => {
     if (k.startsWith('m:')) { const i = (R.media || []).findIndex(x => 'm:' + x.id === k); if (i >= 0) { R.media.splice(i, 1); n++; } return; }
     const L = R.layers ||= {};
     if (k.startsWith('u:')) L.added = (L.added || []).filter(a => 'u:' + a.id !== k); else { L.deleted ||= []; if (!L.deleted.includes(k)) L.deleted.push(k); }
-    delete S.timeline[k]; if (R.moves) delete R.moves[k]; if (L.order) L.order = L.order.filter(x => x !== k); n++; });
+    delete S.timeline[k]; if (R.moves) delete R.moves[k]; if (L.order) L.order = L.order.filter(x => x !== k); if (L.track) delete L.track[k]; n++; });
   cleanLayers(R); changedNow(); remount(); status((n > 1 ? n + ' layers' : 'Layer') + ' deleted · Ctrl+Z to undo'); }
 function addLayer(kind, text, t) { if (!S || S.mirror) return;
   if (kind === 'media') { $('#tools .addMedia')?.click(); return; }
@@ -794,7 +799,8 @@ function bakedBeats(edits) {
   if ((R.cams || []).length) { const cams = pv.camsNow();
     beats.forEach((b, i) => { const c = cams.filter(x => x[0] >= b.t0 - 1e-4 && (x[0] < b.t1 - 1e-4 || i === beats.length - 1)); if (c.length || b.cam) b.cam = JSON.parse(JSON.stringify(c)); }); }
   const order = ((R.layers || {}).order || []).map(k => keyMap[k]).filter(Boolean);
-  return { beats, order };
+  const track = {}; Object.entries((R.layers || {}).track || {}).forEach(([k, i]) => { if (keyMap[k]) track[keyMap[k]] = i; });
+  return { beats, order, track };
 }
 const bumpVersion = v => /\d+\s*$/.test(v || '') ? v.replace(/(\d+)\s*$/, (m, n) => +n + 1) : 'v2';
 function localRevise() {
@@ -821,9 +827,9 @@ function localRevise() {
     const changed = Object.values(edits).some(a => a.some(c => c && Object.keys(c).length));
     if (!changed && !keptCount(S)) return status('Wala pang edit na ilalapat.');
     const seq = S, R = seq.review; remember([seq]);
-    const { beats, order } = bakedBeats(edits);
+    const { beats, order, track } = bakedBeats(edits);
     orig[seq.id] = beats;
-    R.moves = {}; R.cams = []; delete R.layers; if (order.length) R.layers = { order };
+    R.moves = {}; R.cams = []; delete R.layers; if (order.length) R.layers = { order }; if (Object.keys(track).length) (R.layers ||= {}).track = track;
     Object.keys(seq.timeline).forEach(k => delete seq.timeline[k]);
     seq.version = bumpVersion(seq.version); seq.badge = seq.version;
     P.sequences.filter(x => x.mirror).forEach(F => deriveMirror(F));

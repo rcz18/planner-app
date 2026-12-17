@@ -1,7 +1,7 @@
 /* Premiere-style timeline: ruler, beats, words, V tracks (text / animation / scene), V1 video,
    camera keyframes and A1 audio. Drag a clip to move it, drag its edges to trim. */
-import { camAt, offOf, brollNow, bezEase, loadClip, joinGroups } from './engine.js?v=17.26';
-import { wireMic } from './tools.js?v=17.26';
+import { camAt, offOf, brollNow, bezEase, loadClip, joinGroups } from './engine.js?v=17.27';
+import { wireMic } from './tools.js?v=17.27';
 const FPS = 30;
 export const fmtTC = t => { t = Math.max(0, t); const f = Math.round(t * FPS), s = Math.floor(f / FPS), fr = f % FPS; return '00:00:' + String(s).padStart(2, '0') + ':' + String(fr).padStart(2, '0'); };
 const fmtS = t => t.toFixed(2) + ' s';
@@ -65,8 +65,9 @@ export function createTimeline(box, project, pv, opts = {}) {
   const Z = pv.zOrder || { bg: [], fg: [] };
   const zList = bg => { const ks = bg ? Z.bg : Z.fg; return clips.filter(c => c.bg === bg).sort((a, b) => ks.indexOf(a.k) - ks.indexOf(b.k)); };
   const overlap = (a, b) => a.st.in < b.st.out - 1e-3 && b.st.in < a.st.out - 1e-3;
+  const TRK = ((project.review || {}).layers || {}).track || {};   // v17.27: the track you dropped a clip on (0 = lowest of its kind)
   function pack(list) { const lanes = [], at = new Map();
-    list.forEach((c, j) => { let L = 0; for (let q = 0; q < j; q++) if (overlap(list[q], c)) L = Math.max(L, at.get(list[q]) + 1);
+    list.forEach((c, j) => { let L = Math.max(0, Math.min(60, +TRK[c.k] || 0)); for (let q = 0; q < j; q++) if (overlap(list[q], c)) L = Math.max(L, at.get(list[q]) + 1);
       at.set(c, L); (lanes[L] ||= { clips: [] }).clips.push(c); });
     return lanes.filter(Boolean); }
   const gL = pack(zList(false)), sL = pack(zList(true));
@@ -190,20 +191,97 @@ export function createTimeline(box, project, pv, opts = {}) {
     if (ev.shiftKey) select(c, true); else if (!keepGroup) select(c); else { sel = c; showSel(); }
     if (!sels.has(c)) return;
     const mode = ev.target.classList.contains('hl') ? 'l' : ev.target.classList.contains('hr') ? 'r' : 'm';
-    drag = { c, mode, x0: ev.clientX, st0: { ...c.st }, moved: false, keepGroup, group: mode === 'm' ? [...sels].filter(x => !isLocked(x.k)).map(x => ({ c: x, st0: { ...x.st } })) : [{ c, st0: { ...c.st } }] }; inner.setPointerCapture(ev.pointerId); });
+    drag = { c, mode, x0: ev.clientX, y0: ev.clientY, st0: { ...c.st }, moved: false, keepGroup, group: mode === 'm' ? [...sels].filter(x => !isLocked(x.k)).map(x => ({ c: x, st0: { ...x.st } })) : [{ c, st0: { ...c.st } }] }; inner.setPointerCapture(ev.pointerId); });
+  /* v17.27: drag a clip like in Premiere. Left / right = time, up / down = track (a higher track is in front; the Scene tracks are
+     behind the speaker), on top of another clip = the two swap places (Ctrl = no swap). Esc while dragging cancels. */
+  const bodyEl = box.querySelector('.tlBody');
+  const clipEl = c => inner.querySelector(`.clip[data-k="${CSS.escape(c.k)}"]`);
+  const zone = bg => bg ? sL : gL, rowEl = (bg, i) => lane((bg ? 's' : 'g') + (zone(bg).length - 1 - i));
+  const rowOf = c => zone(c.bg).findIndex(L => L.clips.includes(c));
+  const vName = (bg, i) => 'V' + ((bg ? 0 : sL.length) + i + 2);
+  function rowAt(y) { let top = null, low = null;
+    for (const bg of [false, true]) for (let i = zone(bg).length - 1; i >= 0; i--) { const r = rowEl(bg, i).getBoundingClientRect(); if (y >= r.top && y < r.bottom) return { bg, i }; top ||= { bg, i, y: r.top }; low = { bg, i }; }
+    return top && y < top.y ? { bg: top.bg, i: top.i + 1 } : low ? { bg: low.bg, i: -1 } : null; }
+  /* puts clips on their new rows; where one would cover another clip it goes just in front of it (dir 1) or just behind it (dir -1) */
+  function layout(moves, key, msg) { const rows = { false: gL.map(L => L.clips.slice()), true: sL.map(L => L.clips.slice()) }, mv = new Set(moves.map(m => m.c)), was = new Map(clips.map(c => [c, c.bg]));
+    const locked = new Set(clips.filter(c => !c.guide && isLocked(c.k)));
+    [false, true].forEach(bg => rows[bg].forEach((r, i) => { rows[bg][i] = r.filter(c => !mv.has(c)); }));
+    moves.slice().sort((p, q) => q.i - p.i).forEach(({ c, bg, i, dir }) => { const R = rows[bg], free = r => r && !r.some(x => overlap(x, c));
+      if (i < 0) R.unshift([c]); else if (i >= R.length) R.push([c]); else if (free(R[i])) R[i].push(c);
+      else if (dir < 0) { if (i > 0 && free(R[i - 1])) R[i - 1].push(c); else R.splice(i, 0, [c]); }
+      else if (free(R[i + 1])) R[i + 1].push(c); else R.splice(i + 1, 0, [c]); });
+    const out = { track: {}, bg: moves.filter(m => m.bg !== was.get(m.c)).map(m => [m.c.k, m.bg]) }, at = new Map(), lk = [];
+    [false, true].forEach(bg => { const R = rows[bg].filter(r => r.length); R.forEach((r, i) => { r.forEach(c => { out.track[c.k] = i; at.set(c, i); }); if (r.some(c => locked.has(c))) lk.push((bg ? 's' : 'g') + (R.length - 1 - i)); }); rows[bg] = R; });
+    /* the layer order is only written when something now draws in front of something else than before */
+    const zi = c => (was.get(c) ? Z.bg : Z.fg).indexOf(c.k);
+    if (out.bg.length || clips.some(c => clips.some(d => c !== d && c.bg === d.bg && overlap(c, d) && at.get(c) > at.get(d) && zi(c) < zi(d))))
+      out.order = [...rows.true.flat(), ...rows.false.flat()].map(c => c.k);
+    const L2 = (locks.has('mine') ? ['mine'] : []).concat(lk); if (locks.size || L2.length) { try { localStorage.setItem(LKEY, JSON.stringify(L2)); } catch (e) {} }
+    opts.onLayout(out, key, msg); }
+  /* after a time change: a clip that now covers another one on its own track goes to the track above */
+  function settleRows(list, key, msg) { const hit = list.filter(c => { const L = zone(c.bg)[rowOf(c)]; return L && L.clips.some(x => x !== c && !x.guide && overlap(x, c) && !(list.includes(x) && list.indexOf(x) < list.indexOf(c))); });
+    if (!hit.length || !opts.onLayout) return false; layout(hit.map(c => ({ c, bg: c.bg, i: rowOf(c), dir: 1 })), key, msg); return true; }
+  const store = c => { if (changed(c)) project.timeline[c.k] = { in: +c.st.in.toFixed(3), out: +c.st.out.toFixed(3), off: +c.st.off.toFixed(3) }; else delete project.timeline[c.k]; };
+  const setSt = (c, s0, a, b) => { c.st = { in: a, out: b, off: s0.off + a - s0.in }; apply(c); };
+  function dragTarget(ev) { const c = drag.c, r0 = rowOf(c), p = rowAt(ev.clientY); drag.to = drag.swap = null; if (!p || !opts.onLayout) return;
+    const one = drag.group.length === 1, moved = p.bg !== c.bg || p.i !== r0;
+    if (!one && (p.bg !== c.bg || drag.group.some(g => g.c.bg !== c.bg))) return;   // several layers: they stay in front of / behind the speaker
+    const alone = one && zone(c.bg)[r0].clips.length === 1;
+    if (p.i >= 0 && p.i < zone(p.bg).length && locks.has((p.bg ? 's' : 'g') + (zone(p.bg).length - 1 - p.i))) { drag.no = 'That track is locked'; return; }
+    if (one && !ev.ctrlKey && !ev.metaKey && p.i >= 0 && p.i < zone(p.bg).length) { const t = tAt(ev.clientX);
+      const b = zone(p.bg)[p.i].clips.find(x => x !== c && !x.guide && t >= x.st.in && t < x.st.out);
+      const s0 = drag.st0, met = b && s0.in < b.st.out - 1e-3 && b.st.in < s0.out - 1e-3;
+      if (b && !met && !isLocked(b.k) && (!moved || !!b.e.broll === !!c.e.broll)) { drag.swap = b; return; } }
+    if (moved && !(alone && p.bg === c.bg && (p.i < 0 ? r0 === 0 : p.i > r0 && r0 === zone(c.bg).length - 1))) drag.to = { bg: p.bg, i: p.i, dir: (p.bg === c.bg ? p.i > r0 : c.bg) ? 1 : -1 }; }
+  function paintDrag() { const c = drag.c, el = clipEl(c); inner.querySelectorAll('.swapT').forEach(x => x.classList.remove('swapT')); inner.querySelectorAll('.dropT').forEach(x => x.classList.remove('dropT'));
+    const to = drag.to, r0 = rowOf(c); let dy = 0;
+    if (drag.swap) { const b = clipEl(drag.swap); if (b) { b.classList.add('swapT'); dy = b.parentElement.getBoundingClientRect().top - rowEl(c.bg, r0).getBoundingClientRect().top; } }
+    else if (to) { const n = zone(to.bg).length, i = Math.max(0, Math.min(n - 1, to.i)), r = rowEl(to.bg, i).getBoundingClientRect(); dy = r.top - rowEl(c.bg, r0).getBoundingClientRect().top + (to.i >= n ? -r.height : to.i < 0 ? r.height : 0); if (to.i >= 0 && to.i < n) rowEl(to.bg, to.i).classList.add('dropT'); }
+    drag.group.forEach(g => { const x = clipEl(g.c); if (x) { x.classList.add('drg'); x.style.transform = dy ? `translateY(${dy}px)` : ''; } });
+    if (el) el.classList.toggle('drgS', !!drag.swap);
+    if (drag.swap) selEl.innerHTML = `<b>⇄ Swap</b> with “${esc(drag.swap.label)}” · hold Ctrl to place it without swapping`;
+    else if (to) selEl.innerHTML = `<b>${to.i >= zone(to.bg).length ? '＋ New track on top' : to.i < 0 ? '＋ New track at the bottom' : (to.dir > 0 ? '↑ ' : '↓ ') + vName(to.bg, to.i)}</b>${to.bg !== c.bg ? (to.bg ? ' · Background, behind the speaker' : ' · Foreground, in front of the speaker') : ''} · ${fmtS(c.st.in)} → ${fmtS(c.st.out)}`;
+    else if (drag.no) selEl.textContent = drag.no; else showSel(); }
+  function endDrag() { inner.querySelectorAll('.drg,.drgS,.swapT,.dropT').forEach(x => { x.classList.remove('drg', 'drgS', 'swapT', 'dropT'); x.style.transform = ''; }); drag = null; }
+  function cancelDrag() { if (!drag) return; drag.group.forEach(g => { g.c.st = { ...g.st0 }; apply(g.c); }); if (drag.moved) undo.pop(); endDrag(); pv.refresh(); draw(); showSel(); say('Drag cancelled'); }
+  /* two stock clips trade their exact places (each fills the other's time, so the cuts stay on the words);
+     anything else keeps its own length: the two trade sides inside the same stretch of time */
+  function swapClips(a, b, s0) { const sb = { ...b.st };
+    if (a.e.broll && b.e.broll) { setSt(a, s0, sb.in, sb.out); setSt(b, sb, s0.in, s0.out); }
+    else { const aFirst = s0.in <= sb.in, la = s0.out - s0.in, lb = sb.out - sb.in, lo = Math.min(s0.in, sb.in), hi = Math.max(s0.out, sb.out);
+      if (aFirst) { setSt(b, sb, lo, lo + lb); setSt(a, s0, hi - la, hi); } else { setSt(a, s0, lo, lo + la); setSt(b, sb, hi - lb, hi); } }
+    store(a); store(b);
+    const short = [a, b].filter(c => { const v2 = c.e.broll && c.d && c.d.querySelector('video.brollV'), B = brollNow(c.e) || {}; return v2 && v2.duration && !B.loop && v2.duration - (+B.at || 0) < (c.st.out - c.st.in) * (+B.speed || 1) - 0.05; });
+    const msg = `Swapped “${a.label}” and “${b.label}” · Ctrl+Z to undo` + (short.length ? ` · note: “${short[0].label}” is shorter than its new place, so its last frame holds` : '');
+    const ra = rowOf(a), rb = rowOf(b);
+    if (a.bg !== b.bg || ra !== rb) layout([{ c: a, bg: b.bg, i: rb, dir: 1 }, { c: b, bg: a.bg, i: ra, dir: 1 }], a.k, msg);
+    else if (!settleRows([a, b], a.k, msg)) { pv.refresh(); draw(); showSel(); onChange && onChange(); say(msg); } }
   inner.addEventListener('pointermove', ev => {
-    if (!drag) return; const c = drag.c, dt = (ev.clientX - drag.x0) / pps; if (!drag.moved && Math.abs(ev.clientX - drag.x0) < 3) return;
+    if (!drag) return; const c = drag.c, dx = ev.clientX - drag.x0, dy = ev.clientY - drag.y0; if (!drag.moved && Math.abs(dx) < 3 && (drag.mode !== 'm' || !opts.onLayout || Math.abs(dy) < 8)) return;
     if (!drag.moved) { undo.push({ c, st: { ...drag.st0 } }); drag.moved = true; }
-    const s0 = drag.st0, len = s0.out - s0.in, MIN = 0.1;
-    if (drag.mode === 'm') { let a = s0.in + dt; const sa = snapT(a, c), sb = snapT(a + len, c); a = (snap && Math.abs(sb - (a + len)) < Math.abs(sa - a)) ? sb - len : sa;
+    if (drag.mode === 'm' && Math.abs(dy) >= 8) drag.v = true; if (Math.abs(dx) >= (drag.v ? 8 : 3)) drag.h = true;   // a straight up / down drag keeps the time
+    const dt = drag.h ? dx / pps : 0, s0 = drag.st0, len = s0.out - s0.in, MIN = 0.1;
+    if (drag.mode === 'm') { let a = s0.in + dt; if (drag.h) { const sa = snapT(a, c), sb = snapT(a + len, c); a = (snap && Math.abs(sb - (a + len)) < Math.abs(sa - a)) ? sb - len : sa; }
       let d = a - s0.in; const lo = Math.min(...drag.group.map(g => g.st0.in)), hi = Math.max(...drag.group.map(g => g.st0.out)); d = Math.max(-lo, Math.min(DUR - hi, d));
-      drag.group.forEach(g => { const x = g.c; x.st.in = g.st0.in + d; x.st.out = g.st0.out + d; x.st.off = g.st0.off + d; if (x !== c) { apply(x); const ex = inner.querySelector(`.clip[data-k="${CSS.escape(x.k)}"]`); if (ex) ex.style.left = (x.st.in * pps) + 'px'; } }); }
+      drag.group.forEach(g => { const x = g.c; x.st.in = g.st0.in + d; x.st.out = g.st0.out + d; x.st.off = g.st0.off + d; if (x !== c) { apply(x); const ex = clipEl(x); if (ex) ex.style.left = (x.st.in * pps) + 'px'; } }); }
     else if (drag.mode === 'l') c.st.in = Math.max(0, Math.min(s0.out - MIN, snapT(s0.in + dt, c)));
     else c.st.out = Math.min(DUR, Math.max(s0.in + MIN, snapT(s0.out + dt, c)));
-    apply(c); const el = inner.querySelector(`.clip[data-k="${c.k}"]`); if (el) { el.style.left = (c.st.in * pps) + 'px'; el.style.width = Math.max(4, (c.st.out - c.st.in) * pps) + 'px'; }
+    apply(c); const el = clipEl(c); if (el) { el.style.left = (c.st.in * pps) + 'px'; el.style.width = Math.max(4, (c.st.out - c.st.in) * pps) + 'px'; }
     if (drag.mode === 'l') seek(c.st.in + 0.02); else if (drag.mode === 'r') seek(Math.max(0, c.st.out - 0.04)); else pv.refresh();
-    showSel(); });
-  inner.addEventListener('pointerup', () => { if (drag && drag.moved) { pv.refresh(); draw(); drag.group.forEach(g => { if (g.c !== drag.c) commit(g.c); }); commit(drag.c); } else if (drag && drag.keepGroup) select(drag.c); drag = null; });
+    if (drag.mode !== 'm') { showSel(); return; }
+    { const r = bodyEl.getBoundingClientRect(); if (ev.clientY > r.bottom - 14) bodyEl.scrollTop += 8; else if (ev.clientY < r.top + 14) bodyEl.scrollTop -= 8; }
+    drag.no = ''; drag.to = drag.swap = null; if (drag.v || drag.h) dragTarget(ev); paintDrag(); });
+  inner.addEventListener('pointerup', () => { if (!drag) return; const d = drag;
+    if (!d.moved) { if (d.keepGroup) select(d.c); drag = null; return; }
+    endDrag(); const c = d.c, list = d.group.map(g => g.c);
+    if (d.swap) { swapClips(c, d.swap, d.st0); return; }
+    list.forEach(store);
+    if (d.to) { const r0 = rowOf(c), by = d.to.i - r0;
+      layout(list.length === 1 ? [{ c, ...d.to }] : list.map(x => ({ c: x, bg: x.bg, i: Math.max(d.to.i < 0 ? -1 : 0, rowOf(x) + by), dir: d.to.dir })), c.k,
+        `${list.length > 1 ? list.length + ' layers' : '“' + c.label + '”'} moved ${d.to.dir > 0 ? 'up' : 'down'}${d.to.bg !== c.bg ? (d.to.bg ? ' to the Background, behind the speaker' : ' to the Foreground, in front of the speaker') : ''} · Ctrl+Z to undo`); return; }
+    if (settleRows(list, c.k, 'It covers another clip there, so it went to the track above · Ctrl+Z to undo')) return;
+    pv.refresh(); draw(); showSel(); onChange && onChange(); if (d.no) say(d.no); });
+  inner.addEventListener('pointercancel', cancelDrag);
   function paintSel() { Object.values(pv.byK).forEach(d => d.classList.remove('pa-sel')); sels.forEach(x => x.d && x.d.classList.add('pa-sel'));
     inner.querySelectorAll('.clip.sel').forEach(x => x.classList.remove('sel')); sels.forEach(x => inner.querySelector(`.clip[data-k="${CSS.escape(x.k)}"]`)?.classList.add('sel')); showSel(); }
   function select(c, add) {
@@ -217,12 +295,13 @@ export function createTimeline(box, project, pv, opts = {}) {
     if (sels.size > 1) { selEl.innerHTML = `<b>${sels.size} layers</b> selected · drag one to move them all · Shift+click to add or remove`; return; }
     selEl.innerHTML = `<b>${esc(sel.label)}</b> · ${sel.beat} · ${fmtS(sel.st.in)} → ${fmtS(sel.st.out)} (${(sel.st.out - sel.st.in).toFixed(2)} s)${changed(sel) ? ' <em>changed</em>' : ''}`; }
   function resetClip(c) { undo.push({ c, st: { ...c.st } }); c.st = { in: c.o.in, out: c.o.out, off: 0 }; apply(c); commit(c); }
-  box.querySelector('.tlReset').onclick = () => { if (sel) { resetClip(sel); pv.refresh(); draw(); showSel(); } };
-  box.querySelector('.tlResetAll').onclick = () => { clips.filter(changed).forEach(resetClip); pv.refresh(); draw(); showSel(); };
+  box.querySelector('.tlReset').onclick = () => { if (sel) { const c = sel; resetClip(c); if (settleRows([c], c.k, 'Clip reset')) return; pv.refresh(); draw(); showSel(); } };
+  box.querySelector('.tlResetAll').onclick = () => { const L = clips.filter(changed); L.forEach(resetClip); if (settleRows(L, L[0] && L[0].k, 'Timing reset')) return; pv.refresh(); draw(); showSel(); };
   function doUndo() { if (onUndo) { onUndo(); return; } const u = undo.pop(); if (!u) return; u.c.st = u.st; apply(u.c); commit(u.c); pv.refresh(); draw(); select(u.c); }
   box.querySelector('.tlUndo').onclick = doUndo;
   function onKey(ev) { const tg = ev.target; if (tg && (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName))) return;
     if (document.querySelector('.ideasWin')) return;   // a window (Brand, Suggestions, progress) is open
+    if (ev.key === 'Escape' && drag) { ev.preventDefault(); cancelDrag(); return; }
     if (ev.altKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) { if (sel) { ev.preventDefault(); moveLayer(ev.key === 'ArrowUp' ? 1 : -1); } return; }
     if (vSel && !sel && (ev.key === 'Delete' || ev.key === 'Backspace' || (ev.shiftKey && ev.key.toLowerCase() === 'e')) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); toggleOff(vSel); return; }
     if (ev.key === 'Escape' && vSel) { vSel = null; draw(); showSel(); return; }
@@ -295,6 +374,7 @@ export function createTimeline(box, project, pv, opts = {}) {
     const others = dir > 0 ? L.slice(i + 1).filter(c => overlap(c, sel)) : L.slice(0, i).filter(c => overlap(c, sel)).reverse();
     const n = others.find(c => !isLocked(c.k)) || others[0];
     if (!n) { say(dir > 0 ? `“${sel.label}” is already on top` : `“${sel.label}” is already at the bottom`); return; }
+    if (opts.onLayout) { layout([{ c: sel, bg: sel.bg, i: rowOf(n), dir }], sel.k, 'Layer moved · Ctrl+Z to undo'); return; }
     const rest = L.filter(c => c !== sel), j = rest.indexOf(n); rest.splice(dir > 0 ? j + 1 : j, 0, sel);
     const other = zList(!sel.bg), bgL = sel.bg ? rest : other, fgL = sel.bg ? other : rest;
     onLayers([...bgL, ...fgL].map(c => c.k), sel.k); }
@@ -528,7 +608,8 @@ export function createTimeline(box, project, pv, opts = {}) {
   function sync() { if (mkOpen && !marks().some(x => x.id === mkOpen)) closeMark(); clips.forEach(c => { const s = project.timeline[c.k]; c.st = s ? { in: +s.in, out: +s.out, off: +(s.off || 0) } : { in: c.o.in, out: c.o.out, off: 0 }; apply(c); }); pv.refresh(); draw(); showSel(); showKf(); }
   const ro = new ResizeObserver(() => setZoom(+zoomIn.value)); ro.observe(scroll);
   setZoom(0); pv.refresh();
-  return { seek, togglePlay, changesText, vcutText, sync, redraw: () => draw(), now, isLocked, deleteSel, addMark,
+  return { view: () => ({ z: +zoomIn.value, x: scroll.scrollLeft, y: bodyEl.scrollTop }), setView(w) { zoomIn.value = w.z; setZoom(w.z); scroll.scrollLeft = w.x; bodyEl.scrollTop = w.y; },
+    seek, togglePlay, changesText, vcutText, sync, redraw: () => draw(), now, isLocked, deleteSel, addMark,
     markSel: keys => { sels = new Set(clips.filter(c => keys.includes(c.k))); sel = sels.size ? [...sels].pop() : null; if (sel) msel = null; paintSel(); },
     selectKey: k => { const c = clips.find(x => x.k === k); if (c) { select(c); const el = inner.querySelector(`.clip[data-k="${CSS.escape(k)}"]`); if (el) { const x = el.offsetLeft; if (x < scroll.scrollLeft || x > scroll.scrollLeft + scroll.clientWidth - 40) scroll.scrollLeft = x - 60; el.scrollIntoView({ block: 'nearest' }); } } },
     selectMedia: id => { msel = id; if (id) { sels = new Set(); sel = null; paintSel(); } drawMine(); showSel(); }, destroy() { alive = false; closeMark(); closeCtx(); document.removeEventListener('pointerdown', onDocDown2); document.removeEventListener('pointerdown', onDocDown3, true); document.removeEventListener('keydown', onCtxKey, true); document.removeEventListener('keydown', onKey); ro.disconnect(); gEl.remove(); document.removeEventListener('pointerdown', onDocDown); } };
