@@ -218,9 +218,9 @@ def inv3(m):
 def tilt_place(tilts, sw, sh, LW, LH, kpx):
     """a turned stock box (perspective) for Premiere: Crop effect -> Corner Pin -> Motion. tilts = fx_cam's tilt of every frame.
     Motion only holds the area the turned picture uses, the pins (one row per frame, 0-1 of the clip's own frame) make the shape.
-    -> (Motion scale %, centre x, centre y, [[8 pin numbers: UL UR LL LR] per frame], crop % left / top / right / bottom)"""
-    mid = tilts[len(tilts) // 2]
-    quads = []
+    -> (Motion scale %, centre x, centre y, [[8 pin numbers: UL UR LL LR] per frame], [crop % left / top / right / bottom per frame:
+    a picture that slowly zooms inside its box needs another crop every frame, or the box itself would grow])"""
+    quads, crops = [], []
     for t in tilts:
         f, _ = quad_map(t['w'], t['h'], t['q'])
         vx, vy, vw, vh = t['v']
@@ -228,17 +228,13 @@ def tilt_place(tilts, sw, sh, LW, LH, kpx):
         pw, ph = sw * cov, sh * cov
         px, py = vx + (vw - pw) / 2, vy + (vh - ph) / 2   # the whole picture, before the turn
         quads.append([c for p in ((px, py), (px + pw, py), (px, py + ph), (px + pw, py + ph)) for c in f(*p)])
-    vx, vy, vw, vh = mid['v']
-    cov = max(vw / sw, vh / sh)
-    pw, ph = sw * cov, sh * cov
-    px, py = vx + (vw - pw) / 2, vy + (vh - ph) / 2
-    left, top, right, bottom = max(0, vx), max(0, vy), min(mid['w'], vx + vw), min(mid['h'], vy + vh)
-    crop = [round(max(0, v) * 100, 3) for v in ((left - px) / pw, (top - py) / ph, (px + pw - right) / pw, (py + ph - bottom) / ph)]
+        left, top, right, bottom = max(0, vx), max(0, vy), min(t['w'], vx + vw), min(t['h'], vy + vh)
+        crops.append([max(0, v) * 100 for v in ((left - px) / pw, (top - py) / ph, (px + pw - right) / pw, (py + ph - bottom) / ph)])
     xs, ys = [c for q in quads for c in q[0::2]], [c for q in quads for c in q[1::2]]
     S = max((max(xs) - min(xs)) / sw, (max(ys) - min(ys)) / sh) * 1.01   # a little air, so the turned edges stay smooth
     cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
     pins = [[(c - (cx - S * sw / 2)) / (S * sw) if i % 2 == 0 else (c - (cy - S * sh / 2)) / (S * sh) for i, c in enumerate(q)] for q in quads]
-    return S * kpx * 100, cx / LW, cy / LH, pins, crop
+    return S * kpx * 100, cx / LW, cy / LH, pins, crops
 
 
 def round_corners(work, items, cam, fps, N, LW, DSF):
@@ -594,6 +590,8 @@ def main():
         sid = stock_id(x.get('url'))
         ent = (M.get('items') or {}).get(sid) if sid else None
         f = root / ent['file'] if ent and ent.get('file') else (root / x['file'] if x.get('file') and not re.match(r'^(https?:|data:|blob:)', x['file']) else None)
+        if x.get('master') and (root / x['master']).is_file():   # a see-through clip: the Studio plays a light .webm, Premiere gets its ProRes 4444 master
+            f = root / x['master']
         if not f or not f.is_file():
             needs.append(f"stock {k} “{nm}” is not in Downloads yet (press Approve Stock on {seqn})")
             continue
@@ -632,14 +630,16 @@ def main():
             x0, y0 = l + (w - dw) / 2, t + (h - dh) / 2                     # where the whole picture would lie
             left, top_, right, bottom = max(l, bl), max(t, bt), min(l + w, bl + bw), min(t + h, bt + bh)   # what shows: inside the video AND the box
             crop = [round(max(0, v_) * 100, 3) for v_ in ((left - x0) / dw, (top_ - y0) / dh, (x0 + dw - right) / dw, (y0 + dh - bottom) / dh)]
-        pin, tl_ = None, [(smp.get(fi) or next(iter(smp.values()))) for fi in range(fa, min(fb, N))]
+        pin, cropk, tl_ = None, None, [(smp.get(fi) or next(iter(smp.values()))) for fi in range(fa, min(fb, N))]
         tl_ = [v[11] if len(v) > 11 else None for v in tl_]
         if any(tl_):   # a turned box (CSS perspective): Corner Pin with the Studio's own four corners
             if not all(tl_):
                 needs.append(f"stock {k} “{nm}”: its turn starts or ends while it is on screen (the turned shape is used all the time)")
                 one = next(t for t in tl_ if t)
                 tl_ = [t or one for t in tl_]
-            sc_, cx_, cy_, pins, crop = tilt_place(tl_, sw, sh, LW, LH, kpx)
+            sc_, cx_, cy_, pins, crops = tilt_place(tl_, sw, sh, LW, LH, kpx)
+            crop = [round(c, 3) for c in crops[len(crops) // 2]]
+            cropk = [[f2] + [round(c, 3) for c in crops[f2]] for f2 in simplify(crops, (0.02,) * 4)]
             rows = [(sc_, cx_, cy_, r[3]) for r in rows]
             pin = [[f2] + [round(c, 6) for c in pins[f2]] for f2 in simplify(pins, (0.25 / W,) * 8)]
         keep = simplify(rows, (0.03, 0.25 / W, 0.25 / H, 0.3))
@@ -654,7 +654,7 @@ def main():
         tint = None
         tm_ = TINT.findall(html)
         rest = TINT.sub('', html).strip()
-        if tm_ and not panel:   # a panel's tint is drawn in the Stock Extras layer
+        if tm_ and not (len(tm_[0]) == 9 and tm_[0].endswith('00')) and not panel:   # a panel's tint is drawn in the Stock Extras layer
             col = tm_[0][1:]
             a_css = int(col[6:8], 16) / 255 if len(col) == 8 else 1.0
             a_png = 1 - (1 - a_css) ** 1.96  # sequence composites in linear light (measured 9 Dec)
@@ -665,7 +665,7 @@ def main():
             tint = {'file': str(tf).replace(chr(92), '/'), 'keys': [[f2, round(trows[f2][0], 4), round(trows[f2][1], 6), round(trows[f2][2], 6)] for f2 in tk]}
         a_s = round(at + fa / fps, 4)
         stock.append({'k': k, 'file': str(f).replace(chr(92), '/'), 'a': a_s, 'b': round(at + min(fb, N) / fps, 4), 'in': float(x.get('at') or 0),
-                      'keys': keys, 'blend': blend, 'gray': gray, 'tint': tint, 'crop': crop, 'pin': pin})
+                      'keys': keys, 'blend': blend, 'gray': gray, 'tint': tint, 'crop': crop, 'pin': pin, 'cropk': cropk, 'behind': bool(e.get('bg'))})
 
     cuts = [c for c in ((s.get('media') or {}).get('cuts') or []) if isinstance(c, list)]
     bounds = sorted({round(float(c[1]), 4) for c in cuts if 0 < float(c[1]) < dur - 1e-3}) if cuts else []

@@ -31,7 +31,7 @@ try{
  step='remove old';
  var mine={};mine[norm(PL.adjName)]=1;for(var i=0;i<PL.old.length;i++)mine[norm(PL.old[i])]=1;for(i=0;i<PL.layers.length;i++)mine[norm(PL.layers[i].name)]=1;
  var tag=norm(PL.adjName.replace(/ - Camera$/,' - '));
- function ours(x){var n=norm(x.name);if(mine[n]||n.indexOf(tag)===0)return true;var mp='';try{mp=norm(x.projectItem.getMediaPath());}catch(e){}if(mp.indexOf('/downloads/')>=0)return true;for(var j=0;j<PL.layers.length;j++){if(mp===norm(PL.layers[j].file))return true;}return false;}
+ function ours(x){var n=norm(x.name);if(mine[n]||n.indexOf(tag)===0)return true;var mp='';try{mp=norm(x.projectItem.getMediaPath());}catch(e){}if(mp.indexOf('/downloads/')>=0)return true;for(var j=0;j<PL.layers.length;j++){if(mp===norm(PL.layers[j].file))return true;}for(j=0;j<PL.stock.length;j++){if(mp===norm(PL.stock[j].file))return true;}return false;}
  var removed=0;
  for(var t=1;t<seq.videoTracks.numTracks;t++){var cc=seq.videoTracks[t].clips;for(var m=cc.numItems-1;m>=0;m--){var x=cc[m];if(x.start.seconds>=A0-0.01&&x.end.seconds<=A1+0.01&&ours(x)){x.remove(false,false);removed++;}}}
  S.push('removed '+removed+' old clips');
@@ -93,25 +93,29 @@ try{
   for(var p=0;p<cuts.length-1;p++){put(it,t,cuts[p],cuts[p+1],cuts[p]-A0);}
   S.push(L.name+' V'+(t+1)+' in '+(cuts.length-1)+' pieces');return t;}
  var extras=null;
+ /* stock the Studio draws BEHIND the speaker goes right above the Background, with the free roto track above it */
+ var behind=0,bf=-1;for(var i=0;i<PL.stock.length;i++){if(PL.stock[i].behind)behind=1;}
  for(var i=0;i<PL.layers.length;i++){var g=PL.layers[i].g;if(g==='gfx'){gfx=PL.layers[i];continue;}if(g==='extras'){extras=PL.layers[i];continue;}var lt=putLayer(PL.layers[i],floor);floor=lt+1;
-   if(g==='plate'&&PL.roto&&PL.roto.length){floor=lt+2;S.push('ROTO track V'+(lt+2)+' left free');}}
+   if(g==='plate'&&PL.roto&&PL.roto.length){bf=lt+1;floor=lt+2+behind;S.push('ROTO track V'+(lt+2+behind)+' left free');}}
+ if(behind&&bf<0){bf=floor;floor=bf+1;if(PL.roto&&PL.roto.length){floor=bf+2;S.push('ROTO track V'+(bf+2)+' left free');}}
 
  step='stock';
  for(var i=0;i<PL.stock.length;i++){var K=PL.stock[i];
   var it=getItem(K.file,sbin);
   var sub=findByName(app.project.rootItem,'Video only · '+it.name);
   if(!sub){var t0=new Time();t0.seconds=0;var t1=new Time();t1.seconds=3600;try{sub=it.createSubClip('Video only · '+it.name,t0,t1,0,1,0);}catch(e){sub=null;}if(!sub)sub=it;}
-  var t=pick(floor,K.a,K.b);var c=put(sub,t,K.a,K.b,K.in);
+  var t=pick(K.behind?bf:floor,K.a,K.b);var c=put(sub,t,K.a,K.b,K.in);
   var k0=c.inPoint.seconds;
   var r='stock '+K.k+' V'+(t+1)+' '+K.a.toFixed(3)+'-'+K.b.toFixed(3)+' in '+c.inPoint.seconds.toFixed(3);
   r+=' scale '+constOrKeys(getProp(c,'Motion','Scale'),k0,K.keys,1,NUM)+' pos '+constOrKeys(getProp(c,'Motion','Position'),k0,K.keys,2,POS);
   var op=getProp(c,'Opacity','Opacity');r+=' opacity '+constOrKeys(op,k0,K.keys,4,NUM);
   if(K.blend==='screen'){var bm=getProp(c,'Opacity','Blend Mode');if(bm){bm.setValue(22,1);r+=' screen';}}
   if(K.pin){ /* a turned box: Crop and Corner Pin run before Motion, so Motion's own crop stays at 0 */
-   if(K.crop&&Math.max(K.crop[0],K.crop[1],K.crop[2],K.crop[3])>0.1){var ce=qe.project.getVideoEffectByName('Crop');var cf=addFx(t,K.a,ce&&ce.name?'Crop':'Crop (Legacy)'); /* Premiere 27 renamed it */var n4=['Left','Top','Right','Bottom'];for(var z=0;z<4;z++){var cp=compProp(cf,[n4[z]]);if(cp)cp.setValue(K.crop[z],1);}}
+   var cm=0;for(var z=0;z<K.cropk.length;z++)cm=Math.max(cm,K.cropk[z][1],K.cropk[z][2],K.cropk[z][3],K.cropk[z][4]);
+   if(cm>0.1){var ce=qe.project.getVideoEffectByName('Crop');var cf=addFx(t,K.a,ce&&ce.name?'Crop':'Crop (Legacy)'); /* Premiere 27 renamed it */var n4=['Left','Top','Right','Bottom'];for(var z=0;z<4;z++){var cp=compProp(cf,[n4[z]]);if(cp)r+=(z?'/':' crop ')+constOrKeys(cp,k0,K.cropk,1+z,NUM);}}
    var pf=addFx(t,K.a,'Corner Pin');var pn=['Upper Left','Upper Right','Lower Left','Lower Right'];
    for(var z=0;z<4;z++){var pp=compProp(pf,[pn[z]]);if(!pp)throw new Error('Corner Pin has no '+pn[z]);r+=(z?'/':' corner pin ')+constOrKeys(pp,k0,K.pin,1+z*2,POS);}
-   r+=' crop '+K.crop.join('/');}
+   }
   else if(K.crop){var nm4=['Crop Left','Crop Top','Crop Right','Crop Bottom'];for(var z=0;z<4;z++){var pp=getProp(c,'Motion',nm4[z]);if(pp)pp.setValue(K.crop[z],1);}r+=' crop '+K.crop.join('/');}
   if(K.gray){addFx(t,K.a,'Black & White');r+=' B&W';}
   S.push(r);
