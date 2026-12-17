@@ -77,16 +77,42 @@ def mentioned(s):
     return got, whole
 
 
-def pictures(o, out, n):
+def pictures(o, out, n, kept):
+    """pictures become files Claude can open; kept remembers the originals, so merge can put them back"""
     if isinstance(o, str) and o.startswith('data:image'):
         n[0] += 1
         f = out / f'picture-{n[0]}.jpg'
         f.write_bytes(base64.b64decode(o.split(',', 1)[1]))
+        kept[str(f)] = o
         return str(f)
     if isinstance(o, list):
-        return [pictures(x, out, n) for x in o]
+        return [pictures(x, out, n, kept) for x in o]
     if isinstance(o, dict):
-        return {k: pictures(v, out, n) for k, v in o.items()}
+        return {k: pictures(v, out, n, kept) for k, v in o.items()}
+    return o
+
+
+TEMP_PIC = re.compile(r'planner-focus-[^/]+/picture-\d+\.jpg$', re.I)
+
+
+def put_back(o, kept):
+    """the opposite of pictures(): no link to a temp file may stay in the project (the Studio cannot open it, and Temp gets cleaned)"""
+    if isinstance(o, str):
+        p = re.sub('^file:/+', '', o).replace('\\', '/')
+        if not TEMP_PIC.search(p):
+            return o
+        if p.lower() in kept:
+            return kept[p.lower()]
+        f = Path(p)   # left by an older Revise: the file still holds the picture
+        if not f.is_file():
+            return o
+        raw = f.read_bytes()
+        kind = 'webp' if raw[8:12] == b'WEBP' else 'png' if raw[:4] == b'\x89PNG' else 'gif' if raw[:3] == b'GIF' else 'jpeg'
+        return f'data:image/{kind};base64,' + base64.b64encode(raw).decode('ascii')
+    if isinstance(o, list):
+        return [put_back(x, kept) for x in o]
+    if isinstance(o, dict):
+        return {k: put_back(v, kept) for k, v in o.items()}
     return o
 
 
@@ -109,7 +135,9 @@ def extract(planner, part, out):
         'joins': s.get('joins') or [],
         'otherBeats': [{'id': b['id'], 't0': b.get('t0'), 't1': b.get('t1'), 'title': b.get('title')} for b in s['beats'] if str(b['id']) not in pick],
     }
-    F = pictures(F, out, [0])
+    kept = {}
+    F = pictures(F, out, [0], kept)
+    (out / 'pictures.json').write_text(json.dumps(kept), encoding='utf-8')
     f = out / 'focus.json'
     f.write_text(json.dumps(F, indent=1, ensure_ascii=False), encoding='utf-8')
     print(json.dumps({'file': str(f), 'only': pick, 'wholePart': whole, 'kb': f.stat().st_size // 1024, 'fullKb': planner.stat().st_size // 1024}))
@@ -145,6 +173,10 @@ def merge(focus):
         keep['marks'] = marks
     s['review'] = keep
     s['timeline'] = {}
+    pf = Path(focus).parent / 'pictures.json'
+    kept = {k.replace('\\', '/').lower(): v for k, v in (load(pf) if pf.exists() else {}).items()}
+    for k in ('beats', 'history'):
+        s[k] = put_back(s[k], kept)
     if (P.get('request') or {}).get('at') == F.get('requestAt') and P.get('request'):
         P['request']['handled'] = True
     P['savedAt'] = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime())
