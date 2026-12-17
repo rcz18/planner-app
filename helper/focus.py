@@ -44,7 +44,7 @@ def mentioned(s):
             got.add(k)
             named(str(v))
     L = R.get('layers') or {}
-    keys = list(R.get('moves') or {}) + list(s.get('timeline') or {}) + [k for n in ('deleted', 'mute', 'bg') for k in L.get(n) or []] + list(L.get('swap') or {})
+    keys = list(R.get('moves') or {}) + list(s.get('timeline') or {}) + [k for n in ('deleted', 'mute', 'bg') for k in L.get(n) or []] + list(L.get('swap') or {}) + list(L.get('start') or {})
     for k in keys:
         if k.split(':')[0] in ids:
             got.add(k.split(':')[0])

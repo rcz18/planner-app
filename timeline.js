@@ -1,7 +1,8 @@
 /* Premiere-style timeline: ruler, beats, words, V tracks (text / animation / scene), V1 video,
    camera keyframes and A1 audio. Drag a clip to move it, drag its edges to trim. */
-import { camAt, offOf, brollNow, bezEase, loadClip, joinGroups } from './engine.js?v=17.27';
-import { wireMic } from './tools.js?v=17.27';
+import { camAt, offOf, brollNow, bezEase, loadClip, joinGroups } from './engine.js?v=17.28';
+import { wireMic } from './tools.js?v=17.28';
+import { openStockView } from './stockview.js?v=17.28';
 const FPS = 30;
 export const fmtTC = t => { t = Math.max(0, t); const f = Math.round(t * FPS), s = Math.floor(f / FPS), fr = f % FPS; return '00:00:' + String(s).padStart(2, '0') + ':' + String(fr).padStart(2, '0'); };
 const fmtS = t => t.toFixed(2) + ' s';
@@ -120,7 +121,7 @@ export function createTimeline(box, project, pv, opts = {}) {
   function drawRuler() { const steps = [0.1, 0.2, 0.5, 1, 2, 5]; const step = steps.find(s => s * pps >= 46) || 5, minor = step / 5; let h = '';
     for (let k = 0; k * minor <= DUR + 1e-6; k++) { const t = k * minor, maj = k % 5 === 0; h += `<i class="${maj ? 'maj' : ''}" style="left:${t * pps}px"></i>`; if (maj) h += `<span style="left:${t * pps}px">${fmtTC(t).slice(6)}</span>`; }
     ruler.innerHTML = h; }
-  const clipHTML = c => `<div class="clip ${c.bg ? 'cS' : 'cG'}${c.e.broll ? ' cB' : ''}${c.own ? ' cOwn' : ''}${c.user ? ' cU' : ''}${c.off ? ' off' : ''}${c.guide ? ' cGuide' : ''}${sels.has(c) ? ' sel' : ''}${changed(c) ? ' moved' : ''}" data-k="${c.k}" style="left:${c.st.in * pps}px;width:${Math.max(4, (c.st.out - c.st.in) * pps)}px" title="${esc(c.label)} · ${c.beat} · ${fmtS(c.st.in)} → ${fmtS(c.st.out)}"><i class="hl"></i><span>${c.guide ? '🔒 ' : ''}${c.off ? '⊘ ' : ''}${c.own ? '◧ ' : ''}${esc(c.label)}</span><i class="hr"></i></div>`;
+  const clipHTML = c => `<div class="clip ${c.bg ? 'cS' : 'cG'}${c.e.broll ? ' cB' : ''}${c.own ? ' cOwn' : ''}${c.user ? ' cU' : ''}${c.off ? ' off' : ''}${c.guide ? ' cGuide' : ''}${sels.has(c) ? ' sel' : ''}${changed(c) ? ' moved' : ''}" data-k="${c.k}" style="left:${c.st.in * pps}px;width:${Math.max(4, (c.st.out - c.st.in) * pps)}px" title="${esc(c.label)} · ${c.beat} · ${fmtS(c.st.in)} → ${fmtS(c.st.out)}${c.e.broll ? ' · double-click to choose the part of the clip' : ''}"><i class="hl"></i><span>${c.guide ? '🔒 ' : ''}${c.off ? '⊘ ' : ''}${c.own ? '◧ ' : ''}${esc(c.label)}</span><i class="hr"></i></div>`;
   function draw() {
     inner.style.width = (DUR * pps + 40) + 'px'; drawRuler();
     lane('beats').innerHTML = groups().map((b, j) => `<div class="bt b${j % 4}${bsel.has(b.id) ? ' sel' : ''}" data-b="${esc(b.id)}" style="left:${b.t0 * pps}px;width:${(Math.min(b.t1, DUR) - b.t0) * pps}px" title="${esc(b.title)} · Shift+click to pick more, right-click to join"><span>${b.ids.length > 1 ? '🔗 ' : ''}${esc(b.label)} · ${esc(b.kind || '')}</span></div>`).join('');
@@ -282,6 +283,14 @@ export function createTimeline(box, project, pv, opts = {}) {
     if (settleRows(list, c.k, 'It covers another clip there, so it went to the track above · Ctrl+Z to undo')) return;
     pv.refresh(); draw(); showSel(); onChange && onChange(); if (d.no) say(d.no); });
   inner.addEventListener('pointercancel', cancelDrag);
+  /* v17.28: double-click a 🎞 clip = open it and choose which part of the stock shows. The clip under the FIRST click counts:
+     selecting it can wrap the toolbar and push the tracks down, so the second click may land on another row */
+  function openStock(c) { if (!c || !c.e.broll || c.guide) return; if (readOnly || !opts.onStart) { say('Open this clip in its own tab; FULL follows'); return; }
+    if (isLocked(c.k)) { say('That track is locked'); return; } v.pause();
+    openStockView({ e: c.e, len: c.st.out - c.st.in, label: c.label }, { resolve: opts.resolve, onUse: at => { const t = now(); if (t < c.st.in || t >= c.st.out) seek(c.st.in + 0.02); opts.onStart(c.k, at); } }); }
+  let taps = []; inner.addEventListener('pointerdown', ev => { const el = ev.target.closest('.clip'); taps = [...taps.slice(-1), { k: el && el.dataset.k, at: ev.timeStamp }]; }, true);
+  inner.addEventListener('dblclick', () => { const t = taps[0], c = taps.length === 2 && taps[1].at - t.at < 900 && clips.find(x => x.k === t.k); taps = [];
+    if (!c || !c.e.broll) return; if (sel !== c && !c.guide) select(c); openStock(c); });
   function paintSel() { Object.values(pv.byK).forEach(d => d.classList.remove('pa-sel')); sels.forEach(x => x.d && x.d.classList.add('pa-sel'));
     inner.querySelectorAll('.clip.sel').forEach(x => x.classList.remove('sel')); sels.forEach(x => inner.querySelector(`.clip[data-k="${CSS.escape(x.k)}"]`)?.classList.add('sel')); showSel(); }
   function select(c, add) {
@@ -577,7 +586,7 @@ export function createTimeline(box, project, pv, opts = {}) {
     closeCtx(); const list = [...sels].filter(x => !x.guide); ctxKeys = list.map(x => x.k); const allBg = list.every(x => x.bg), allFg = list.every(x => !x.bg);
     const n = list.length > 1 ? ` <small>${list.length} layers</small>` : '';
     const who = (opts.speaker || 'the speaker');
-    ctxM.innerHTML = altsHTML(list.length === 1 ? c : null) + `<button type="button" data-bg="1" class="${allBg ? 'on' : ''}"><i class="dot bgd"></i>Background${n}<em>behind ${esc(who)} · its own layer in Premiere</em></button>` +
+    ctxM.innerHTML = altsHTML(list.length === 1 ? c : null) + (list.length === 1 && c.e.broll && opts.onStart ? `<button type="button" data-part="1"><i class="dot jn">🎞</i>Choose the part…<em>which part of the stock clip shows · or double-click it</em></button>` : '') + `<button type="button" data-bg="1" class="${allBg ? 'on' : ''}"><i class="dot bgd"></i>Background${n}<em>behind ${esc(who)} · its own layer in Premiere</em></button>` +
       `<button type="button" data-bg="0" class="${allFg ? 'on' : ''}"><i class="dot fgd"></i>Foreground${n}<em>in front of ${esc(who)} · Graphics</em></button>`;
     { const B = list.length === 1 && c.e && c.e.broll; if (B) ctxM.querySelectorAll('[data-alt]').forEach(a => { const i = +a.dataset.alt, dot = a.querySelector('.brd'); if (dot) altThumb(dot, i < 0 ? B : B.alts[i]); }); }
     placeCtx(ev); }
@@ -600,6 +609,7 @@ export function createTimeline(box, project, pv, opts = {}) {
     if (jb) { const G = groups().filter(g => bsel.has(g.id)); closeCtx(); if (jb.disabled || !G.length) return;
       if (jb.dataset.split) opts.onSplit(jb.dataset.split); else { bsel = new Set([G[0].id]); opts.onJoin(G.flatMap(g => g.ids)); } return; }
     const a = ev.target.closest('[data-alt]'); if (a) { const ks = ctxKeys; closeCtx(); if (ks && ks.length === 1 && opts.onSwap) opts.onSwap(ks[0], +a.dataset.alt); return; }
+    if (ev.target.closest('[data-part]')) { const k = ctxKeys && ctxKeys[0]; closeCtx(); openStock(clips.find(x => x.k === k)); return; }
     const b = ev.target.closest('[data-bg]'); if (!b) return; const ks = ctxKeys; closeCtx(); if (ks && ks.length) onBg(ks, b.dataset.bg === '1'); });
   const onDocDown3 = ev => { if (!ctxM.hidden && !ev.target.closest('.tlCtx')) closeCtx(); }; document.addEventListener('pointerdown', onDocDown3, true);
   const onCtxKey = ev => { if (ev.key !== 'Escape') return; if (!ctxM.hidden) { ev.stopPropagation(); closeCtx(); } else if (bsel.size) { bsel = new Set(); paintBsel(); } }; document.addEventListener('keydown', onCtxKey, true);

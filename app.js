@@ -1,11 +1,11 @@
-import { createPreview, frameAR, joinGroups } from './engine.js?v=17.27';
-import { createTimeline, fmtTC } from './timeline.js?v=17.27';
-import { attachTools, wireMic } from './tools.js?v=17.27';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.27';
-import { wireRefs, refsText } from './refs.js?v=17.27';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.27';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.27';
-import { openProgress, sound, kindName } from './progress.js?v=17.27';
+import { createPreview, frameAR, joinGroups } from './engine.js?v=17.28';
+import { createTimeline, fmtTC } from './timeline.js?v=17.28';
+import { attachTools, wireMic } from './tools.js?v=17.28';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.28';
+import { wireRefs, refsText } from './refs.js?v=17.28';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.28';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.28';
+import { openProgress, sound, kindName } from './progress.js?v=17.28';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -214,7 +214,7 @@ function mount(file) {
   tl = createTimeline($('#timeline'), S, pv, { onChange: changedNow, onUndo: undo, status,
     onMedia: (k, m) => { if (!tools) return; if (k === 'move') tools.sync(); else if (k === 'select' && !ro) { tools.use('move'); tools.pick('m:' + m.id); } },
     onSelect: (keys, main) => { if (!tools || ro) return; if (keys.length) tools.use('move'); tools.selectKeys(keys, main); },
-    onLayers: ro ? null : setLayerOrder, onBg: ro ? null : setBg, onDelete: ro ? null : deleteLayer, onAddLayer: ro ? null : addLayer, onMute: ro ? null : muteLayers, onSwap: ro ? null : setSwap, onLayout: ro ? null : setLayout, onJoin: ro ? null : joinBeats, onSplit: ro ? null : splitBeats, onBeat: id => { const c = document.querySelector(`.beat[data-id="${CSS.escape(id)}"]`); if (c) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, resolve: brollSrc, speaker: speakerName(), ro });
+    onLayers: ro ? null : setLayerOrder, onBg: ro ? null : setBg, onDelete: ro ? null : deleteLayer, onAddLayer: ro ? null : addLayer, onMute: ro ? null : muteLayers, onSwap: ro ? null : setSwap, onStart: ro ? null : setStart, onLayout: ro ? null : setLayout, onJoin: ro ? null : joinBeats, onSplit: ro ? null : splitBeats, onBeat: id => { const c = document.querySelector(`.beat[data-id="${CSS.escape(id)}"]`); if (c) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, resolve: brollSrc, speaker: speakerName(), ro });
   tools = attachTools({ P: S, pv, tl, host: $('#monitor'), bar: $('#tools'), hint: $('#toolHint'), onChange: changedNow, onAddMedia: addMedia, mediaSrc, onDelete: ro ? null : deleteLayer });
   $('#tools').hidden = !!S.mirror; if (S.mirror) $('#toolHint').textContent = 'View only: this tab shows P1–P8 back to back, with every change you make in those tabs.';
   pv.video.addEventListener('loadedmetadata', () => fitFrameToVideo(pv && pv.video), { once: true });
@@ -233,10 +233,13 @@ function applyLayers(beats, L) { if (!L) return beats;
   /* v17.17 B-roll swap (right-click a 🎞 clip): L.swap[key] = index in broll.alts (-1 = Claude's pick) */
   const sw = L.swap || {};
   if (Object.keys(sw).length) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (e.broll && sw[k] !== undefined) e.broll = { ...e.broll, _pick: +sw[k] }; }));
+  /* v17.28 the part of a stock clip you picked (double-click it): L.start[key] = seconds into the source */
+  const stt = L.start || {};
+  if (Object.keys(stt).length) beats.forEach(b => b.els.forEach((e, i) => { const k = b.id + ':' + i; if (e.broll && !e._uid && stt[k] !== undefined) e.broll = { ...e.broll, _at: +stt[k] }; }));
   /* Mute (Shift+E): every key in L.mute is switched the other way from the plan (off ↔ on) */
   if (mute.size) beats.forEach(b => b.els.forEach((e, i) => { const k = e._uid ? 'u:' + e._uid : b.id + ':' + i; if (mute.has(k)) e._off = !e.off; }));
   return beats; }
-const cleanLayers = R => { const L = R.layers; if (!L) return; ['deleted', 'added', 'order', 'mute', 'bg'].forEach(x => { if (L[x] && !L[x].length) delete L[x]; }); ['swap', 'track'].forEach(x => { if (L[x] && !Object.keys(L[x]).length) delete L[x]; }); if (!Object.keys(L).length) delete R.layers; };
+const cleanLayers = R => { const L = R.layers; if (!L) return; ['deleted', 'added', 'order', 'mute', 'bg'].forEach(x => { if (L[x] && !L[x].length) delete L[x]; }); ['swap', 'track', 'start'].forEach(x => { if (L[x] && !Object.keys(L[x]).length) delete L[x]; }); if (!Object.keys(L).length) delete R.layers; };
 /* rebuild the preview + timeline, keeping the time, the tool and the selection */
 function remount(k) { if (!S || !pv) return; const view = tl && tl.view ? tl.view() : null, t = pv.time(), m = tools && tools.mode ? tools.mode() : '';
   mount(KEEP); const go = () => pv.seek(t);
@@ -252,8 +255,13 @@ function setBg(ks, toBg) { if (!S || S.mirror || !ks || !ks.length) return; cons
 /* v17.17: right-click a 🎞 B-roll clip → pick one of its alternatives (i = index in broll.alts, -1 = back to Claude's pick) */
 function setSwap(k, i) { if (!S || S.mirror || !k) return; const [bid, ix] = k.split(':'); const b = (orig[S.id] || []).find(x => x.id === bid), e = b && b.els[+ix];
   if (!e || !e.broll) return; const L = S.review.layers ||= {}; L.swap ||= {};
+  if (L.start) delete L.start[k];   // another clip: its own start again
   if (i < 0) delete L.swap[k]; else L.swap[k] = i; cleanLayers(S.review); changedNow(); remount(k);
   const x = i < 0 ? e.broll : e.broll.alts[i]; status(`B-roll: ${(x && (x.name || (x.file || '').split('/').pop())) || 'clip'}${i < 0 ? " (Claude's pick)" : ''} · Ctrl+Z to undo`); }
+/* v17.28: the stock clip window (double-click a 🎞 clip): at = seconds into the source where the clip starts, null = the plan's own start */
+function setStart(k, at) { if (!S || S.mirror || !k) return; const L = S.review.layers ||= {}; L.start ||= {};
+  if (at === null) delete L.start[k]; else L.start[k] = at; cleanLayers(S.review); changedNow(); remount(k);
+  status((at === null ? "Stock clip: the plan's part again" : `Stock clip now starts at ${at.toFixed(2)} s of the source`) + ' · Ctrl+Z to undo'); }
 /* v17.26 Join beats (timeline): seq.joins groups neighbours into one beat; its note, pick and 📎 live on the first beat's id */
 const keepJoins = (old, nu) => { const a = JSON.stringify((old && old.joins) || []), b = JSON.stringify(nu.joins || []); if (a === b || nu.mirror) return false; if (a === '[]') delete nu.joins; else nu.joins = JSON.parse(a); return true; };
 const repaintJoins = () => { tl && tl.redraw(); paintBeats(); tools && tools.sync && tools.sync(); };
@@ -279,7 +287,7 @@ function deleteLayer(ks) { if (!S || S.mirror || !ks) return; const R = S.review
     if (k.startsWith('m:')) { const i = (R.media || []).findIndex(x => 'm:' + x.id === k); if (i >= 0) { R.media.splice(i, 1); n++; } return; }
     const L = R.layers ||= {};
     if (k.startsWith('u:')) L.added = (L.added || []).filter(a => 'u:' + a.id !== k); else { L.deleted ||= []; if (!L.deleted.includes(k)) L.deleted.push(k); }
-    delete S.timeline[k]; if (R.moves) delete R.moves[k]; if (L.order) L.order = L.order.filter(x => x !== k); if (L.track) delete L.track[k]; n++; });
+    delete S.timeline[k]; if (R.moves) delete R.moves[k]; if (L.order) L.order = L.order.filter(x => x !== k); if (L.track) delete L.track[k]; if (L.start) delete L.start[k]; n++; });
   cleanLayers(R); changedNow(); remount(); status((n > 1 ? n + ' layers' : 'Layer') + ' deleted · Ctrl+Z to undo'); }
 function addLayer(kind, text, t) { if (!S || S.mirror) return;
   if (kind === 'media') { $('#tools .addMedia')?.click(); return; }
@@ -311,6 +319,7 @@ function layersText(s) { const L = s.review.layers; if (!L) return []; const out
     if (toF.length) out.push('Set to Foreground (in front of Richard: remove bg from the element, render it in the Graphics layer): ' + toF.map(name).join('; ')); }
   Object.entries(L.swap || {}).forEach(([k, i]) => { const e = elAt(k); if (!e || !e.broll) return; const B = e.broll, x = i < 0 ? B : (B.alts || [])[i]; if (!x) return;
     out.push(`B-roll swap ${k}: use “${x.name || x.file}” (${x.file}${x.src ? ', ' + x.src : ''}${x.url ? ', ' + x.url : ''}) instead of “${B.name || B.file}”. Make it the main broll (file/name/src/url/at) and keep “${B.name || B.file}” in alts.`); });
+  Object.entries(L.start || {}).forEach(([k, at]) => { const e = elAt(k); if (e && e.broll && !del.includes(k)) out.push(`Stock clip part ${k}: start the source of “${plainLabel(e)}” at exactly ${(+at).toFixed(3)} s (set broll.at of the clip in use, after any swap above; its time on the timeline stays).`); });
   if ((L.order || []).length) out.push('Layer order I set (back → front, keep exactly; later = in front): ' + L.order.filter(k => !del.includes(k) && (!k.startsWith('u:') || added(k))).map(name).join(' · '));
   return out; }
 
@@ -776,6 +785,7 @@ function bakedBeats(edits) {
       const k = src._k; if (src._del) return;
       const e = JSON.parse(JSON.stringify(src));
       if (e._off !== undefined) { if (e._off) e.off = true; else delete e.off; }
+      if (e.broll && Number.isFinite(e.broll._at)) { const B = e.broll, j = B._pick, x = Number.isInteger(j) && j >= 0 && (B.alts || [])[j] ? B.alts[j] : B; x.at = B._at; delete B._at; }
       if (e._own) e.ownLayer = true; else if (e._own === false) delete e.ownLayer;
       const off = +((S.timeline[k] || {}).off || 0);
       if (off && e.html) e.html = e.html.replace(/(data-(?:show|glow)=")([\d.]+)(")/g, (m, a, v, z) => a + (+v + off).toFixed(3) + z);
@@ -889,11 +899,11 @@ function ownText(s) { const ks = ownKeys(s); if (!ks.length) return '';
 /* v17.17: Export / Apply must bring the stock in. Every live B-roll layer (with the user's swap) is listed with times and source;
    Claude downloads the licensed file into the project's Downloads folder, places it on its own track and checks it, and never skips one silently. */
 function frameSizeText() { const f = P && P.frame; return `${f ? f.w + '×' + f.h : 'the frame'} = the Premiere sequence size; probe the sequence first and if it is bigger (e.g. 3840×2160) render Camera, Graphics, Roto and every layer at the sequence size, never smaller`; }
-function brollList(s) { const L = (s.review || {}).layers || {}, del = new Set(L.deleted || []), mute = new Set(L.mute || []), sw = L.swap || {}, off = (s.place && +s.place.at) || 0, out = [];
+function brollList(s) { const L = (s.review || {}).layers || {}, del = new Set(L.deleted || []), mute = new Set(L.mute || []), sw = L.swap || {}, stt = L.start || {}, off = (s.place && +s.place.at) || 0, out = [];
   (orig[s.id] || []).forEach(b => b.els.forEach((e, i) => { const k = b.id + ':' + i; if (!e.broll || e._del || del.has(k)) return; if (mute.has(k) ? !e.off : e.off) return;
     const B = e.broll, j = Object.prototype.hasOwnProperty.call(sw, k) ? sw[k] : B._pick, x = Number.isInteger(j) && j >= 0 && (B.alts || [])[j] ? { ...B, ...B.alts[j] } : B;
     const mv = ((s.review || {}).moves || {})[k], t = s.timeline && s.timeline[k], tin = t && t.in != null ? t.in : e.in, tout = t && t.out != null ? t.out : e.out;
-    out.push({ k, name: x.name || x.file, src: x.src || '', url: x.url || '', file: x.file || '', at: +(x.at || 0), tin, tout, seqIn: +(tin + off).toFixed(3), seqOut: +(tout + off).toFixed(3), pos: e.pos || 'inset:0', css: x.css || '', bg: !!e.bg, move: mv || null, slip: t && +t.off ? +t.off : 0 }); }));
+    out.push({ k, name: x.name || x.file, src: x.src || '', url: x.url || '', file: x.file || '', at: +(stt[k] ?? x.at ?? 0), tin, tout, seqIn: +(tin + off).toFixed(3), seqOut: +(tout + off).toFixed(3), pos: e.pos || 'inset:0', css: x.css || '', bg: !!e.bg, move: mv || null, slip: t && +t.off ? +t.off : 0 }); }));
   return out; }
 function brollText(s) { const list = brollList(s); if (!list.length) return '';
   return `\nB-ROLL TO DOWNLOAD AND PLACE (${list.length}, required, do not skip): for each one, get the LICENSED full file with NO clicks from Renz (never ask him to press Download, approve a save box or move a file): never download a second copy of a clip that already exists (reuse it, Renz's PC is short on space). First look in the project's Downloads folder (and the client's other project folders), then in C:\\Users\\renza\\Downloads (where Claude's Chrome downloads land; match the Envato item by its title words or the item id in the request) and MOVE it into the project's Downloads folder yourself; only if it is in neither place, license and download it with a signed-in browser if you have one, else stop and list the missing item ids, then place it with a Claude Apply job as its own clip on its own video track (never baked into the graphics render), starting at the sequence time below with that source in-point, framed like the plan (pos / crop / object-position / grayscale as given, Crop effect for split panels, Black & White or Lumetri saturation 0 for grayscale). Then probe the sequence and confirm every one is there. If a stock clip is missing (not on the PC and no browser to get it), do NOT stop the export: render and place everything else, leave that slot as plain A-roll, read Downloads/_stock_map.json for clips Renz already has, and end with the list of missing item ids (state \"done\" with the list, \"error\" only if nothing could be placed). Never report a missing clip as placed.\n` +
@@ -904,7 +914,7 @@ function muteText(s) { const L = (s.review || {}).layers, off = []; (orig[s.id] 
 function editCount(s) { const r = s.review; return Object.values(r.picks).filter(Boolean).length + Object.values(r.notes).filter(x => x && x.trim()).length + Object.keys(s.timeline || {}).length + Object.keys(r.moves || {}).length + (r.cams || []).length + (r.drawings || []).length + (r.media || []).length + directCount(r) + (r.idea ? 1 : 0) + ((r.general || '').trim() ? 1 : 0) + layerCount(r) + markCount(r); }
 /* v17.12: your lasting settings (timing, moves, zoom/pan keys, layers) count as "not sent" only when they changed since the last Revise / Export / Direct of that tab */
 const stable = o => o && typeof o === 'object' ? (Array.isArray(o) ? '[' + o.map(stable).join(',') + ']' : '{' + Object.keys(o).sort().map(k => JSON.stringify(k) + ':' + stable(o[k])).join(',') + '}') : JSON.stringify(o === undefined ? null : o);
-const keptSig = s => { const r = s.review, L = r.layers || {}; return stable({ t: s.timeline || {}, m: r.moves || {}, c: r.cams || [], l: { deleted: L.deleted || [], added: L.added || [], order: L.order || [], mute: L.mute || [], bg: L.bg || [] } }); };
+const keptSig = s => { const r = s.review, L = r.layers || {}; return stable({ t: s.timeline || {}, m: r.moves || {}, c: r.cams || [], l: { deleted: L.deleted || [], added: L.added || [], order: L.order || [], mute: L.mute || [], bg: L.bg || [], ...(L.start ? { start: L.start } : {}) } }); };
 const keptCount = s => Object.keys(s.timeline || {}).length + Object.keys(s.review.moves || {}).length + (s.review.cams || []).length + layerCount(s.review);
 function unsentCount(s) { const r = s.review;
   const now = Object.values(r.picks).filter(Boolean).length + Object.values(r.notes).filter(x => x && x.trim()).length + (r.drawings || []).length + (r.media || []).length + directCount(r) + (r.idea ? 1 : 0) + ((r.general || '').trim() ? 1 : 0) + markCount(r);
@@ -915,7 +925,7 @@ function settle(s) { if (!s || !s.review) return; s.review.sent = keptSig(s); un
   if (P && P.aspect && !s._aspect) Object.defineProperty(s, '_aspect', { value: P.aspect, configurable: true, writable: true, enumerable: false }); }
 /* a tab's request went to Claude: what it holds now counts as sent */
 function markSent(list) { [].concat(list).forEach(s => { if (s && s.review) s.review.sent = keptSig(s); }); }
-const layerCount = r => r.layers ? (r.layers.deleted || []).length + (r.layers.added || []).length + (r.layers.mute || []).length + Object.keys(r.layers.swap || {}).length + ((r.layers.order || []).length ? 1 : 0) : 0;
+const layerCount = r => r.layers ? (r.layers.deleted || []).length + (r.layers.added || []).length + (r.layers.mute || []).length + Object.keys(r.layers.swap || {}).length + Object.keys(r.layers.start || {}).length + ((r.layers.order || []).length ? 1 : 0) : 0;
 const markCount = r => (r.marks || []).filter(m => (m.note || '').trim()).length + vcutCount(r);
 /* ✂ your cuts on V1 (S in the timeline): review.vcut = { splits, off } */
 const vcutCount = r => (r.vcut ? (r.vcut.splits || []).length + (r.vcut.off || []).length : 0) + (r.refs ? Object.values(r.refs).reduce((n, v) => n + (v || []).length, 0) : 0);
@@ -992,7 +1002,8 @@ function deriveMirror(F) {
     Object.entries(src.review.picks || {}).forEach(([k, v]) => { if (v) R.picks[pre + k] = v; });
     (src.review.marks || []).forEach(x => R.marks.push({ ...x, id: pre + x.id, t: +(x.t + off).toFixed(3) }));
     const SL = src.review.layers || {}; ['deleted', 'mute'].forEach(f => (SL[f] || []).forEach(k => { if (!k.startsWith('u:')) (R.layers[f] ||= []).push(pre + k); }));
-    Object.entries(SL.swap || {}).forEach(([k, i]) => { (R.layers.swap ||= {})[pre + k] = i; }); });
+    Object.entries(SL.swap || {}).forEach(([k, i]) => { (R.layers.swap ||= {})[pre + k] = i; });
+    Object.entries(SL.start || {}).forEach(([k, at]) => { (R.layers.start ||= {})[pre + k] = at; }); });
   R.cams.sort((a, b) => a.t - b.t);
 }
 

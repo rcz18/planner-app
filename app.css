@@ -470,3 +470,17 @@ html{--sar:1.7778}
 .kfE:hover{background:#2a2a32}.kfE.on{border-color:#4aa3ff;background:#1b2a3a}
 .kfIO input[type=range]{width:70px;accent-color:#4aa3ff;padding:0}
 .kfIO em{font:11px "Roboto Mono",monospace;color:#cfcfd8;font-style:normal;width:22px}
+/* v17.28: the stock clip window (double-click a 🎞 clip) */
+.svBox{width:min(980px,94vw);max-height:94vh;background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.svBox header{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}.svBox header b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.svBox header .btn{margin-left:auto}
+.svLen{color:var(--dim);font-size:12px;white-space:nowrap}
+.svPic{position:relative;background:#000;height:min(54vh,520px);min-height:160px}.svPic video{width:100%;height:100%;object-fit:contain;display:block}
+.svMsg{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 20px;color:var(--dim)}
+.svMsg.low{inset:auto 0 0;padding:8px 14px;background:rgba(0,0,0,.72);color:#fbbf24;font-size:12.5px}
+.svStrip{position:relative;height:60px;margin:14px 14px 0;background:#111;border-radius:6px;cursor:pointer;touch-action:none;user-select:none;visibility:hidden}.srcWin.ok .svStrip{visibility:visible}
+.svStrip canvas{width:100%;height:100%;display:block;border-radius:6px}
+.svDim{position:absolute;top:0;bottom:0;background:rgba(10,10,14,.68);pointer-events:none}.svDim.l{left:0}.svDim.r{right:0}
+.svWin{position:absolute;top:-3px;bottom:-3px;min-width:10px;border:3px solid var(--orange);border-radius:6px;cursor:grab;outline:none}.svWin:active{cursor:grabbing}.svWin:focus-visible{box-shadow:0 0 0 2px #fff}
+.svPH{position:absolute;top:-6px;bottom:-6px;width:2px;background:#fff;pointer-events:none}
+.svTimes{display:flex;align-items:center;gap:12px;padding:9px 14px 0;font:500 12px "Roboto Mono",monospace;color:var(--dim)}.svTimes .svIn{color:var(--orange2);white-space:nowrap}.svTimes .svAll{white-space:nowrap}.svHint{flex:1;text-align:center;font:400 12px Roboto}
+.svBox footer{display:flex;gap:8px;padding:12px 14px 14px}.svBox footer .btn:disabled{opacity:.4;cursor:default}

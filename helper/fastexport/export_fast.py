@@ -232,6 +232,7 @@ def round_corners(work, items, cam, fps, N, LW, DSF):
 def broll_items(s):
     L = ((s.get('review') or {}).get('layers') or {})
     dele, mute, sw = set(L.get('deleted') or []), set(L.get('mute') or []), L.get('swap') or {}
+    start = L.get('start') or {}   # the part of the stock clip the user picked (Studio v17.28): seconds into the source
     out = []
     for b in s.get('beats', []):
         for i, e in enumerate(b.get('els', [])):
@@ -243,6 +244,8 @@ def broll_items(s):
             B = e['broll']
             j = sw.get(k, B.get('_pick'))
             x = dict(B, **B['alts'][j]) if isinstance(j, int) and j >= 0 and j < len(B.get('alts') or []) else B
+            if k in start:
+                x = dict(x, at=start[k])
             out.append({'k': k, 'e': e, 'x': x})
     return out
 

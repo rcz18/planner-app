@@ -68,7 +68,8 @@ export function loadClip(vb, resolve, file, b, dead, onFail) {
   vb.addEventListener('error', () => { if (dead() || !vb.getAttribute('src')) return; if (n < 2) { n++; next(); } else onFail && onFail(); });
   next();
 }
-export function brollNow(e) { const b = e && e.broll; if (!b) return null; const i = b._pick; if (Number.isInteger(i) && i >= 0 && b.alts && b.alts[i]) return { ...b, ...b.alts[i] }; return b; }
+/* v17.28: e.broll._at = the start you picked in the stock clip window (seconds into the source), it wins over the plan's at */
+export function brollNow(e) { const b = e && e.broll; if (!b) return null; const i = b._pick, x = Number.isInteger(i) && i >= 0 && b.alts && b.alts[i] ? { ...b, ...b.alts[i] } : b; return Number.isFinite(b._at) ? { ...x, at: b._at } : x; }
 /* v17.18: Chrome ignores @font-face inside a shadow root, so the project's font
    rules (@import font CSS and @font-face) are also added to the page itself. */
 const _fontKeys = new Set();
