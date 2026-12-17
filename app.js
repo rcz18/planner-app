@@ -1,11 +1,11 @@
-import { createPreview, frameAR, joinGroups } from './engine.js?v=17.28';
-import { createTimeline, fmtTC } from './timeline.js?v=17.28';
-import { attachTools, wireMic } from './tools.js?v=17.28';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.28';
-import { wireRefs, refsText } from './refs.js?v=17.28';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.28';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.28';
-import { openProgress, sound, kindName } from './progress.js?v=17.28';
+import { createPreview, frameAR, joinGroups } from './engine.js?v=17.29';
+import { createTimeline, fmtTC } from './timeline.js?v=17.29';
+import { attachTools, wireMic } from './tools.js?v=17.29';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.29';
+import { wireRefs, refsText } from './refs.js?v=17.29';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.29';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.29';
+import { openProgress, sound, kindName } from './progress.js?v=17.29';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -502,20 +502,26 @@ async function poll() {
     }
     firstPoll = false;
     Object.values(jobs).forEach(j => { if (j._fresh && Date.now() - j._doneAt > 12000) j._fresh = false; });
-    if (fh && Object.values(jobs).some(j => j.state === 'done')) await pullNewSequences();
   } catch (e) {}
+  if (fh) { try { await pullNewSequences(); } catch (e) {} }   // v17.29: also when the file changed without a job from here
   paintTabs();
   const busy = Object.values(jobs).some(j => (j.state !== 'done' && j.state !== 'error') || j._fresh);
-  pollSoon(busy ? 2000 : 15000);
+  pollSoon(busy ? 2000 : 5000);
 }
 /* add sequences Claude put in the file, without touching your unsaved edits */
+/* v17.29: a job that ended in the last 3 minutes may replace its own tab (you sent it) and plays it. Any other change of the file
+   comes in quietly: only tabs without unsent notes or edits, you stay on your tab and time, and it waits while you play or type */
+const jobDone = s => { const j = jobs[(s.name || s.id).toLowerCase()]; return !!j && j.state === 'done' && Date.now() - (j._doneAt || 0) < 180000; };
+const handsOn = () => (pv && !pv.video.paused) || !!trying || !!document.querySelector('dialog[open]') || /^(TEXTAREA|INPUT|SELECT)$/.test((document.activeElement || {}).tagName || '');
 async function pullNewSequences() {
-  const f = await fh.getFile(); if (f.lastModified === lastFileStamp) return; lastFileStamp = f.lastModified;
-  const data = normalize(JSON.parse(await f.text())); if (!data) return;
+  const f = await fh.getFile(); if (f.lastModified === lastFileStamp) return;
+  if (!P.sequences.some(jobDone) && handsOn()) return;   // looked at again on the next check
+  const data = normalize(JSON.parse(await f.text())); if (!data) return; lastFileStamp = f.lastModified;
+  const wasDirty = dirty();
   { const was = dirty(); if (takeBrand(data)) { if (!was) savedSig = sig(); status('Brand updated ✓'); } }
   const added = data.sequences.filter(s => !P.sequences.some(x => x.id === s.id));
   const key = s => JSON.stringify([s.version, s.badge, s.beats, s.css, s.media, s.suggest || null, s.ideas || null, s.mirror || null]);
-  const done = s => { const j = jobs[(s.name || s.id).toLowerCase()]; return j && j.state === 'done'; };
+  const done = jobDone;
   const updated = data.sequences.filter(s => { const x = P.sequences.find(y => y.id === s.id); return x && (done(s) || x.mirror || s.mirror || !unsentCount(x)) && key({ ...x, beats: orig[x.id] }) !== key(s); });
   let joinsNew = false;   // joins you have not saved yet stay "not saved"
   updated.forEach(s => { const i = P.sequences.findIndex(x => x.id === s.id); if (keepJoins(P.sequences[i], s)) joinsNew = true; orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences[i] = s; settle(s); delete last[s.id]; delete hist[s.id]; delete redo[s.id]; });
@@ -526,13 +532,18 @@ async function pullNewSequences() {
   if (ik) {} else if (lk) { const want = pendingLook; pendingLook = null; savedSig = sig(); await switchSeq(lk.id); const b = orig[lk.id].find(x => x.id === want.beat);
     if (b) setTimeout(() => startDirect(b.id), 300);
     const n = lk.name || lk.id.toUpperCase(); status(`Looks for ${n} ${want.beat} are ready ✓`); $('#sendMsg').innerHTML = `<b>Looks for ${esc(n)} ${esc(want.beat)}</b> are ready ✓`; }
+  else if (updated.length && !updated.some(done)) {
+    if (!wasDirty && !joinsNew) savedSig = sig();
+    const parts = updated.filter(s => !s.mirror);
+    if (parts.some(s => s.id === S.id) || (S.mirror && parts.length)) { const t = pv ? pv.time() : 0; await switchSeq(S.id); setTimeout(() => { try { tl && tl.seek(t); } catch (e) {} }, 400); }
+    if (parts.length) { paintTabs(); status(parts.map(s => `${s.name || s.id.toUpperCase()} ${s.version || ''}`.trim()).join(', ') + ' updated from the file ✓'); } }
   else if (updated.length) { savedSig = joinsNew ? '' : sig(); const u = updated.find(s => s.id === S.id) || updated[0];
     await switchSeq(u.id); setTimeout(() => pv && pv.playFrom(0), 400);
     const n = u.name || u.id.toUpperCase(); status(`${n} ${u.version || ''} is ready ✓`);
     $('#sendMsg').innerHTML = `<b>${esc(n)} ${esc(u.version || '')}</b> is ready ✓ playing it now.`; }
   if (!added.length) return;
   added.forEach(s => { orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences.push(s); });
-  savedSig = sig();   // the new tabs come from the file, so they are not unsaved changes
+  if (!wasDirty) savedSig = sig();   // the new tabs come from the file, so they are not unsaved changes
   paintTabs();
   const n = added.map(s => s.name || s.id.toUpperCase()).join(', ');
   status(n + ' is ready ✓'); $('#sendMsg').innerHTML = `<b>${esc(n)}</b> is ready ✓ <button type="button" class="btn" id="openNew">Open ${esc(added[0].name || added[0].id)}</button>`;
