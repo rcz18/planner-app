@@ -50,7 +50,7 @@ try{
   if(Math.abs(c.end.seconds-b)>0.01){c.end=tm(b);c=findClipAt(tr,a);}
   placed.push([t,a,b]);return c;}
  function qeItem(t,a){var qt=qs.getVideoTrackAt(t);for(var i=0;i<qt.numItems;i++){var x=qt.getItemAt(i);if(x&&String(x.type)==='Clip'){var s=-1;try{s=Number(x.start.secs);}catch(e){}if(Math.abs(s-a)<0.02)return x;}}return null;}
- function addFx(t,a,fx){var x=qeItem(t,a);if(!x)throw new Error('qe item not found V'+(t+1)+' at '+a);var ef=qe.project.getVideoEffectByName(fx);if(!ef)throw new Error('no effect '+fx);x.addVideoEffect(ef);return lastComp(findClipAt(seq.videoTracks[t],a));}
+ function addFx(t,a,fx){var x=qeItem(t,a);if(!x)throw new Error('qe item not found V'+(t+1)+' at '+a);var ef=qe.project.getVideoEffectByName(fx);if(!ef)throw new Error('no effect '+fx);x.addVideoEffect(ef);var cl=findClipAt(seq.videoTracks[t],a);for(var i=0;i<cl.components.numItems;i++){if(String(cl.components[i].displayName)===fx)return cl.components[i];}return lastComp(cl);} /* a second effect is not listed last: look for its name */
  var bin=findBin(app.project.rootItem,'AI render');if(!bin)bin=app.project.rootItem.createBin('AI render');
  var sbin=findBin(app.project.rootItem,'Stock');if(!sbin)sbin=app.project.rootItem.createBin('Stock');
 
@@ -107,7 +107,12 @@ try{
   r+=' scale '+constOrKeys(getProp(c,'Motion','Scale'),k0,K.keys,1,NUM)+' pos '+constOrKeys(getProp(c,'Motion','Position'),k0,K.keys,2,POS);
   var op=getProp(c,'Opacity','Opacity');r+=' opacity '+constOrKeys(op,k0,K.keys,4,NUM);
   if(K.blend==='screen'){var bm=getProp(c,'Opacity','Blend Mode');if(bm){bm.setValue(22,1);r+=' screen';}}
-  if(K.crop){var nm4=['Crop Left','Crop Top','Crop Right','Crop Bottom'];for(var z=0;z<4;z++){var pp=getProp(c,'Motion',nm4[z]);if(pp)pp.setValue(K.crop[z],1);}r+=' crop '+K.crop.join('/');}
+  if(K.pin){ /* a turned box: Crop and Corner Pin run before Motion, so Motion's own crop stays at 0 */
+   if(K.crop&&Math.max(K.crop[0],K.crop[1],K.crop[2],K.crop[3])>0.1){var ce=qe.project.getVideoEffectByName('Crop');var cf=addFx(t,K.a,ce&&ce.name?'Crop':'Crop (Legacy)'); /* Premiere 27 renamed it */var n4=['Left','Top','Right','Bottom'];for(var z=0;z<4;z++){var cp=compProp(cf,[n4[z]]);if(cp)cp.setValue(K.crop[z],1);}}
+   var pf=addFx(t,K.a,'Corner Pin');var pn=['Upper Left','Upper Right','Lower Left','Lower Right'];
+   for(var z=0;z<4;z++){var pp=compProp(pf,[pn[z]]);if(!pp)throw new Error('Corner Pin has no '+pn[z]);r+=(z?'/':' corner pin ')+constOrKeys(pp,k0,K.pin,1+z*2,POS);}
+   r+=' crop '+K.crop.join('/');}
+  else if(K.crop){var nm4=['Crop Left','Crop Top','Crop Right','Crop Bottom'];for(var z=0;z<4;z++){var pp=getProp(c,'Motion',nm4[z]);if(pp)pp.setValue(K.crop[z],1);}r+=' crop '+K.crop.join('/');}
   if(K.gray){addFx(t,K.a,'Black & White');r+=' B&W';}
   S.push(r);
   if(K.tint){var ti=getItem(K.tint.file,bin);var tt=pick(t+1,K.a,K.b);var tc=put(ti,tt,K.a,K.b,null);var tk0=tc.inPoint.seconds;

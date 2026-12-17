@@ -193,6 +193,54 @@ def stock_backdrops_under(s):
             e['bg'] = True
 
 
+def quad_map(w, h, q):
+    """the perspective that puts a w x h box on the 4 corners q (UL UR LR LL as x, y, ...): returns f(x, y) -> (X, Y) and its 3x3 matrix"""
+    x0, y0, x1, y1, x2, y2, x3, y3 = q
+    dx1, dx2, sx = x1 - x2, x3 - x2, x0 - x1 + x2 - x3
+    dy1, dy2, sy = y1 - y2, y3 - y2, y0 - y1 + y2 - y3
+    det = dx1 * dy2 - dx2 * dy1
+    g, k = (sx * dy2 - dx2 * sy) / det, (dx1 * sy - sx * dy1) / det
+    M = [[(x1 - x0 + g * x1) / w, (x3 - x0 + k * x3) / h, x0], [(y1 - y0 + g * y1) / w, (y3 - y0 + k * y3) / h, y0], [g / w, k / h, 1.0]]
+
+    def f(x, y):
+        z = M[2][0] * x + M[2][1] * y + 1.0
+        return (M[0][0] * x + M[0][1] * y + M[0][2]) / z, (M[1][0] * x + M[1][1] * y + M[1][2]) / z
+    return f, M
+
+
+def inv3(m):
+    (a, b, c), (d, e, f), (g, h, i) = m
+    A, B, C = e * i - f * h, f * g - d * i, d * h - e * g
+    det = a * A + b * B + c * C
+    return [[A / det, (c * h - b * i) / det, (b * f - c * e) / det], [B / det, (a * i - c * g) / det, (c * d - a * f) / det], [C / det, (b * g - a * h) / det, (a * e - b * d) / det]]
+
+
+def tilt_place(tilts, sw, sh, LW, LH, kpx):
+    """a turned stock box (perspective) for Premiere: Crop effect -> Corner Pin -> Motion. tilts = fx_cam's tilt of every frame.
+    Motion only holds the area the turned picture uses, the pins (one row per frame, 0-1 of the clip's own frame) make the shape.
+    -> (Motion scale %, centre x, centre y, [[8 pin numbers: UL UR LL LR] per frame], crop % left / top / right / bottom)"""
+    mid = tilts[len(tilts) // 2]
+    quads = []
+    for t in tilts:
+        f, _ = quad_map(t['w'], t['h'], t['q'])
+        vx, vy, vw, vh = t['v']
+        cov = max(vw / sw, vh / sh)                     # object-fit: cover
+        pw, ph = sw * cov, sh * cov
+        px, py = vx + (vw - pw) / 2, vy + (vh - ph) / 2   # the whole picture, before the turn
+        quads.append([c for p in ((px, py), (px + pw, py), (px, py + ph), (px + pw, py + ph)) for c in f(*p)])
+    vx, vy, vw, vh = mid['v']
+    cov = max(vw / sw, vh / sh)
+    pw, ph = sw * cov, sh * cov
+    px, py = vx + (vw - pw) / 2, vy + (vh - ph) / 2
+    left, top, right, bottom = max(0, vx), max(0, vy), min(mid['w'], vx + vw), min(mid['h'], vy + vh)
+    crop = [round(max(0, v) * 100, 3) for v in ((left - px) / pw, (top - py) / ph, (px + pw - right) / pw, (py + ph - bottom) / ph)]
+    xs, ys = [c for q in quads for c in q[0::2]], [c for q in quads for c in q[1::2]]
+    S = max((max(xs) - min(xs)) / sw, (max(ys) - min(ys)) / sh) * 1.01   # a little air, so the turned edges stay smooth
+    cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+    pins = [[(c - (cx - S * sw / 2)) / (S * sw) if i % 2 == 0 else (c - (cy - S * sh / 2)) / (S * sh) for i, c in enumerate(q)] for q in quads]
+    return S * kpx * 100, cx / LW, cy / LH, pins, crop
+
+
 def round_corners(work, items, cam, fps, N, LW, DSF):
     """a panel's rounded corners: Premiere's crop is square, so the Background's own pixels are laid back over the four corners
     (in the Stock Extras frames, under the panel's ring)."""
@@ -203,7 +251,7 @@ def round_corners(work, items, cam, fps, N, LW, DSF):
         for f in range(max(0, int(round(float(it['e']['in']) * fps))), min(N, int(round(float(it['e']['out']) * fps)))):
             v = cam[f].get('st', {}).get(k)
             if v and v[10] > 0.5:
-                jobs.setdefault(f, []).append(v[6:11])
+                jobs.setdefault(f, []).append(v[6:12])
 
     def one(f):
         back, top = work / 'out_plate' / f'g_{f:04d}.png', work / 'out_extras' / f'g_{f:04d}.png'
@@ -211,7 +259,7 @@ def round_corners(work, items, cam, fps, N, LW, DSF):
             return
         under, over = Image.open(back).convert('RGBA'), Image.open(top).convert('RGBA')
         base = Image.new('RGBA', over.size, (0, 0, 0, 0))
-        for l, t, w, h, r in jobs[f]:
+        for l, t, w, h, r, tilt in jobs[f]:
             box = (int(round(l * DSF)), int(round(t * DSF)), int(round((l + w) * DSF)), int(round((t + h) * DSF)))
             bw, bh, rr = box[2] - box[0], box[3] - box[1], int(round(r * DSF))
             if bw < 2 or bh < 2:
@@ -219,6 +267,14 @@ def round_corners(work, items, cam, fps, N, LW, DSF):
             mask = Image.new('L', (bw * 2, bh * 2), 255)   # drawn at 2x, then shrunk: smooth edge
             ImageDraw.Draw(mask).rounded_rectangle((0, 0, bw * 2 - 1, bh * 2 - 1), radius=rr * 2, fill=0)
             mask = mask.resize((bw, bh), Image.LANCZOS)
+            if tilt:   # a turned box: its corners, turned the same way
+                k = DSF * 2
+                lw, lh = int(round(tilt['w'] * k)), int(round(tilt['h'] * k))
+                cut = Image.new('L', (lw, lh), 255)
+                ImageDraw.Draw(cut).rounded_rectangle((0, 0, lw - 1, lh - 1), radius=r * k, fill=0)
+                q = [(c * DSF - box[i % 2]) * 2 for i, c in enumerate(tilt['q'])]
+                m = [c for row in inv3(quad_map(lw, lh, q)[1]) for c in row]
+                mask = cut.transform((bw * 2, bh * 2), Image.PERSPECTIVE, [c / m[8] for c in m[:8]], Image.BICUBIC).resize((bw, bh), Image.LANCZOS)
             piece = under.crop(box)
             piece.putalpha(Image.composite(piece.getchannel('A'), Image.new('L', (bw, bh), 0), mask))
             base.alpha_composite(piece, (box[0], box[1]))
@@ -576,6 +632,16 @@ def main():
             x0, y0 = l + (w - dw) / 2, t + (h - dh) / 2                     # where the whole picture would lie
             left, top_, right, bottom = max(l, bl), max(t, bt), min(l + w, bl + bw), min(t + h, bt + bh)   # what shows: inside the video AND the box
             crop = [round(max(0, v_) * 100, 3) for v_ in ((left - x0) / dw, (top_ - y0) / dh, (x0 + dw - right) / dw, (y0 + dh - bottom) / dh)]
+        pin, tl_ = None, [(smp.get(fi) or next(iter(smp.values()))) for fi in range(fa, min(fb, N))]
+        tl_ = [v[11] if len(v) > 11 else None for v in tl_]
+        if any(tl_):   # a turned box (CSS perspective): Corner Pin with the Studio's own four corners
+            if not all(tl_):
+                needs.append(f"stock {k} “{nm}”: its turn starts or ends while it is on screen (the turned shape is used all the time)")
+                one = next(t for t in tl_ if t)
+                tl_ = [t or one for t in tl_]
+            sc_, cx_, cy_, pins, crop = tilt_place(tl_, sw, sh, LW, LH, kpx)
+            rows = [(sc_, cx_, cy_, r[3]) for r in rows]
+            pin = [[f2] + [round(c, 6) for c in pins[f2]] for f2 in simplify(pins, (0.25 / W,) * 8)]
         keep = simplify(rows, (0.03, 0.25 / W, 0.25 / H, 0.3))
         keys = [[f2, round(rows[f2][0], 4), round(rows[f2][1], 6), round(rows[f2][2], 6), round(rows[f2][3], 2)] for f2 in keep]
         css = x.get('css') or ''
@@ -599,7 +665,7 @@ def main():
             tint = {'file': str(tf).replace(chr(92), '/'), 'keys': [[f2, round(trows[f2][0], 4), round(trows[f2][1], 6), round(trows[f2][2], 6)] for f2 in tk]}
         a_s = round(at + fa / fps, 4)
         stock.append({'k': k, 'file': str(f).replace(chr(92), '/'), 'a': a_s, 'b': round(at + min(fb, N) / fps, 4), 'in': float(x.get('at') or 0),
-                      'keys': keys, 'blend': blend, 'gray': gray, 'tint': tint, 'crop': crop})
+                      'keys': keys, 'blend': blend, 'gray': gray, 'tint': tint, 'crop': crop, 'pin': pin})
 
     cuts = [c for c in ((s.get('media') or {}).get('cuts') or []) if isinstance(c, list)]
     bounds = sorted({round(float(c[1]), 4) for c in cuts if 0 < float(c[1]) < dur - 1e-3}) if cuts else []
