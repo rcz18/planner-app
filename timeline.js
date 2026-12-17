@@ -1,8 +1,8 @@
 /* Premiere-style timeline: ruler, beats, words, V tracks (text / animation / scene), V1 video,
    camera keyframes and A1 audio. Drag a clip to move it, drag its edges to trim. */
-import { camAt, offOf, brollNow, bezEase, loadClip, joinGroups } from './engine.js?v=17.29';
-import { wireMic } from './tools.js?v=17.29';
-import { openStockView } from './stockview.js?v=17.29';
+import { camAt, offOf, brollNow, bezEase, loadClip, joinGroups } from './engine.js?v=17.30';
+import { wireMic } from './tools.js?v=17.30';
+import { openStockView } from './stockview.js?v=17.30';
 const FPS = 30;
 export const fmtTC = t => { t = Math.max(0, t); const f = Math.round(t * FPS), s = Math.floor(f / FPS), fr = f % FPS; return '00:00:' + String(s).padStart(2, '0') + ':' + String(fr).padStart(2, '0'); };
 const fmtS = t => t.toFixed(2) + ' s';
@@ -42,7 +42,7 @@ export function createTimeline(box, project, pv, opts = {}) {
   <div class="kfEd" hidden></div>
   <div class="mkPop" hidden></div>
   <div class="tlCtx" hidden></div>
-  <div class="tlBody"><div class="tlHeads"></div><div class="tlScroll"><div class="tlInner"><div class="tlPH"><i></i></div></div></div></div>`;
+  <div class="tlBody"><div class="tlHeads"></div><div class="tlScroll"><div class="tlInner"><div class="tlPH"><i></i></div></div></div><div class="tlBars"></div></div>`;
   const heads = box.querySelector('.tlHeads'), scroll = box.querySelector('.tlScroll'), inner = box.querySelector('.tlInner'), ph = box.querySelector('.tlPH');
   const tcEl = box.querySelector('.tlTC'), selEl = box.querySelector('.tlSel'), zoomIn = box.querySelector('.tlZoom input');
 
@@ -89,19 +89,53 @@ export function createTimeline(box, project, pv, opts = {}) {
   const LKEY = 'planner-locks:' + (project.id || '') + ':' + DUR;
   const locks = new Set((() => { try { return JSON.parse(localStorage.getItem(LKEY) || '[]'); } catch (e) { return []; } })());
   const lockable = t => !!t.lane || t.id === 'mine';
-  heads.innerHTML = `<div class="thd thRuler" style="height:${RULER}px"></div>` + TR.map(t => `<div class="thd ${t.cls}${locks.has(t.id) ? ' lk' : ''}" data-tr="${t.id}" style="height:${t.h}px"><b>${t.name}</b>${t.sub ? `<small>${t.sub}</small>` : ''}${headExtra(t)}${lockable(t) ? `<button type="button" class="tLock" data-lock="${t.id}" title="Lock / unlock this track" aria-pressed="${locks.has(t.id)}">${locks.has(t.id) ? '🔒' : '🔓'}</button>` : ''}</div>`).join('');
+  /* v17.30: like Premiere, the video tracks (top) and the audio (bottom) scroll on their own; the ruler always stays */
+  const isA = t => t.id === 'audio', panes = row => `<div class="tlPane pV">${TR.filter(t => !isA(t)).map(row).join('')}</div><div class="tlDiv" title="Drag: more room for the video or the audio tracks"></div><div class="tlPane pA">${TR.filter(isA).map(row).join('')}</div>`;
+  heads.innerHTML = `<div class="thd thRuler" style="height:${RULER}px"></div>` + panes(t => `<div class="thd ${t.cls}${locks.has(t.id) ? ' lk' : ''}" data-tr="${t.id}" style="height:${t.h}px"><b>${t.name}</b>${t.sub ? `<small>${t.sub}</small>` : ''}${headExtra(t)}${lockable(t) ? `<button type="button" class="tLock" data-lock="${t.id}" title="Lock / unlock this track" aria-pressed="${locks.has(t.id)}">${locks.has(t.id) ? '🔒' : '🔓'}</button>` : ''}</div>`);
   const trackOf = k => { if (String(k).startsWith('m:')) return 'mine'; const t = TR.find(x => x.lane && x.lane.clips.some(c => c.k === k)); return t ? t.id : null; };
   const isLocked = k => { const c = clips.find(x => x.k === k); return (c && c.guide) || locks.has(trackOf(k)); };   // roto guides are always locked
   heads.addEventListener('click', ev => {
     if (ev.target.closest('.tCamX')) { camX = !camX; try { localStorage.setItem(CXKEY, camX ? '1' : ''); } catch (e) {} const h = camH() + 'px';
-      heads.querySelector('.thd[data-tr="cam"]').style.height = h; lane('cam').style.height = h; ev.target.closest('.tCamX').classList.toggle('on', camX); draw(); showKf(); return; }
+      heads.querySelector('.thd[data-tr="cam"]').style.height = h; lane('cam').style.height = h; ev.target.closest('.tCamX').classList.toggle('on', camX); draw(); showKf(); paintBars(); if (camX) lane('cam').scrollIntoView({ block: 'nearest' }); return; }
     if (ev.target.closest('.tA1M')) { a1m = !a1m; v.muted = a1m; try { localStorage.setItem(A1KEY, a1m ? '1' : ''); } catch (e) {} const b2 = ev.target.closest('.tA1M'); b2.textContent = a1m ? '🔇' : '🔊'; b2.classList.toggle('on', a1m); return; }
     const b = ev.target.closest('.tLock'); if (!b) return; const id = b.dataset.lock;
     if (locks.has(id)) locks.delete(id); else locks.add(id); try { localStorage.setItem(LKEY, JSON.stringify([...locks])); } catch (e) {}
     const on = locks.has(id); b.textContent = on ? '🔒' : '🔓'; b.setAttribute('aria-pressed', on); b.closest('.thd').classList.toggle('lk', on); lane(id)?.classList.toggle('lk', on);
     if (on && sel && trackOf(sel.k) === id) select(null); if (on && id === 'mine') { msel = null; } draw(); });
-  inner.insertAdjacentHTML('afterbegin', `<div class="tlRuler" style="height:${RULER}px"></div>` + TR.map(t => `<div class="tlLane ${t.cls}${locks.has(t.id) ? ' lk' : ''}" data-tr="${t.id}" style="height:${t.h}px"></div>`).join(''));
+  inner.insertAdjacentHTML('afterbegin', `<div class="tlRuler" style="height:${RULER}px"></div>` + panes(t => `<div class="tlLane ${t.cls}${locks.has(t.id) ? ' lk' : ''}" data-tr="${t.id}" style="height:${t.h}px"></div>`));
   const ruler = inner.querySelector('.tlRuler'), lane = id => inner.querySelector(`.tlLane[data-tr="${id}"]`);
+
+  /* ---- the two scrollbars at the right, like Premiere's: drag the bar = scroll, drag a round end = taller / shorter tracks,
+     drag the line between them = more room for one side. The mouse wheel scrolls the side it is over. */
+  const bars = box.querySelector('.tlBars'), clampN = (x, a, b) => Math.max(a, Math.min(b, x));
+  bars.innerHTML = `<div style="height:${RULER}px"></div>` + ['v', 'a'].map(p => `<div class="tlVB" data-p="${p}" title="Drag = scroll · round ends = track height (double-click = normal)"><div class="tlThumb"><i data-e="t"></i><i data-e="b"></i></div></div>`).join('<div class="tlDiv"></div>');
+  const VB = {}; ['v', 'a'].forEach(p => { const q = p === 'v' ? '.pV' : '.pA'; VB[p] = { el: inner.querySelector(q), hd: heads.querySelector(q), bar: bars.querySelector(`.tlVB[data-p="${p}"]`) }; VB[p].th = VB[p].bar.firstElementChild; });
+  const VKEY = 'planner-tracks', VN = { v: 1, a: 1, h: 58 }; let VS = { ...VN }; try { VS = { ...VN, ...JSON.parse(localStorage.getItem(VKEY) || '{}') }; } catch (e) {}
+  const saveVS = () => { try { localStorage.setItem(VKEY, JSON.stringify(VS)); } catch (e) {} };
+  function trackHeights() { TR.forEach(t => { if (t.id === 'cam') return; const h = Math.round(isA(t) ? Math.max(t.h * VS.a, VB.a.el.clientHeight) : t.h * VS.v) + 'px'; /* one audio track: it fills its side */ lane(t.id).style.height = h; heads.querySelector(`.thd[data-tr="${t.id}"]`).style.height = h; }); }
+  function paintBars() {
+    const sbar = scroll.offsetHeight - scroll.clientHeight, room = scroll.clientHeight - RULER - 7, h = clampN(VS.h, 26, Math.max(26, room - 50)) + 'px';
+    [inner, heads].forEach(x => { x.querySelector('.pA').style.height = h; }); VB.a.bar.style.height = h; trackHeights(); heads.style.paddingBottom = bars.style.paddingBottom = sbar + 'px';
+    Object.values(VB).forEach(b => { const H = b.bar.clientHeight, c = Math.max(1, b.el.scrollHeight), see = b.el.clientHeight, L = clampN(H * see / c, Math.min(34, H), H), max = c - see;
+      b.hd.scrollTop = b.el.scrollTop; b.L = L; b.H = H; b.th.style.height = L + 'px'; b.th.style.top = (max > 0 ? (H - L) * b.el.scrollTop / max : 0) + 'px'; b.bar.classList.toggle('all', max <= 0); }); }
+  Object.entries(VB).forEach(([p, b]) => {
+    b.el.addEventListener('scroll', paintBars);
+    [b.el, b.hd, b.bar].forEach(x => x.addEventListener('wheel', ev => { if (ev.ctrlKey || ev.metaKey || ev.shiftKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) return; ev.preventDefault(); b.el.scrollTop += ev.deltaY * (ev.deltaMode === 1 ? 24 : 1); }, { passive: false }));
+    let d = null;
+    b.bar.addEventListener('pointerdown', ev => { if (ev.button !== 0) return; ev.preventDefault(); b.bar.setPointerCapture(ev.pointerId); const e = ev.target.dataset.e, r = b.th.getBoundingClientRect();
+      if (!e && (ev.clientY < r.top || ev.clientY > r.bottom)) { b.el.scrollTop += (ev.clientY < r.top ? -1 : 1) * b.el.clientHeight * .9; return; }
+      d = { e, y: ev.clientY, s: b.el.scrollTop, L: b.L, k: p === 'a' ? b.el.scrollHeight / TR.find(isA).h : VS.v, c: b.el.scrollHeight, end: b.el.scrollHeight - b.el.scrollTop - b.el.clientHeight }; b.bar.classList.add('on'); });
+    b.bar.addEventListener('pointermove', ev => { if (!d) return; const dy = ev.clientY - d.y;
+      if (!d.e) { const max = b.el.scrollHeight - b.el.clientHeight; if (b.H > b.L) b.el.scrollTop = d.s + dy * max / (b.H - b.L); return; }
+      const L = clampN(d.L + (d.e === 'b' ? dy : -dy), 12, b.H * 1.5); VS[p] = +clampN(d.k * d.L / L, .75, p === 'a' ? 12 : 5).toFixed(3); trackHeights();
+      const f = b.el.scrollHeight / d.c; b.el.scrollTop = d.e === 'b' ? d.s * f : b.el.scrollHeight - b.el.clientHeight - d.end * f; paintBars(); });
+    const up = () => { if (!d) return; const z = d.e; d = null; b.bar.classList.remove('on'); if (z) { saveVS(); draw(); } }; b.bar.addEventListener('pointerup', up); b.bar.addEventListener('pointercancel', up);
+    b.bar.addEventListener('dblclick', ev => { if (!ev.target.dataset.e) return; VS[p] = VN[p]; trackHeights(); saveVS(); draw(); paintBars(); }); });
+  box.querySelectorAll('.tlDiv').forEach(x => { let d = null;
+    x.addEventListener('pointerdown', ev => { if (ev.button !== 0) return; ev.preventDefault(); ev.stopPropagation(); x.setPointerCapture(ev.pointerId); d = { y: ev.clientY, h: VB.a.el.clientHeight }; });
+    x.addEventListener('pointermove', ev => { if (!d) return; VS.h = clampN(d.h + d.y - ev.clientY, 26, Math.max(26, scroll.clientHeight - RULER - 57)); paintBars(); });
+    const up = () => { if (d) { d = null; saveVS(); draw(); } }; x.addEventListener('pointerup', up); x.addEventListener('pointercancel', up); });
+  trackHeights();
 
   let pps = 100, sel = null, sels = new Set(), msel = null, mdr = null;
   let kSel = null, kdr = null, mkOpen = null, mkdr = null;   // selected camera key (its time), key drag, open marker, marker drag
@@ -129,10 +163,10 @@ export function createTimeline(box, project, pv, opts = {}) {
     TR.filter(t => t.lane).forEach(t => { lane(t.id).innerHTML = t.lane.clips.map(clipHTML).join(''); });
     drawMine();
     const cuts = [...new Set([...BEATS.filter(b => b.cut).map(b => b.t0), ...cutsL.slice(1).map(c => c[0])])];
-    lane('video').innerHTML = `<div class="clip cV" style="left:0;width:${DUR * pps}px"><canvas class="thumbs" width="${Math.round(DUR * pps)}" height="40"></canvas><span>${esc(project.media?.video?.split('/').pop() || 'Video')}</span>${cuts.map(t => `<i class="cut" style="left:${t * pps}px"></i>`).join('')}${vcHTML()}</div>`;
+    lane('video').innerHTML = `<div class="clip cV" style="left:0;width:${DUR * pps}px"><canvas class="thumbs" style="width:100%" width="${Math.round(DUR * pps)}" height="${Math.max(16, lane('video').clientHeight - 2)}"></canvas><span>${esc(project.media?.video?.split('/').pop() || 'Video')}</span>${cuts.map(t => `<i class="cut" style="left:${t * pps}px"></i>`).join('')}${vcHTML()}</div>`;
     paintThumbs();
     drawCam(); drawMarks();
-    lane('audio').innerHTML = `<div class="clip cA" style="left:0;width:${DUR * pps}px"><canvas class="wave" width="${Math.round(DUR * pps)}" height="36"></canvas></div>`;
+    lane('audio').innerHTML = `<div class="clip cA" style="left:0;width:${DUR * pps}px"><canvas class="wave" style="width:100%" width="${Math.round(DUR * pps)}" height="${Math.max(16, lane('audio').clientHeight - 2)}"></canvas></div>`;
     paintWave(); movePH();
   }
 
@@ -144,7 +178,7 @@ export function createTimeline(box, project, pv, opts = {}) {
     const tv = document.createElement('video'); tv.src = v.src; tv.muted = true; tv.preload = 'auto';
     await new Promise(r => { tv.onloadeddata = r; tv.onerror = r; setTimeout(r, 8000); });
     for (let k = 0; k <= Math.ceil(DUR / 0.5); k++) { const t = Math.min(DUR - 0.05, k * 0.5); const st = srcAt(t); await new Promise(r => { tv.onseeked = r; tv.currentTime = st; setTimeout(r, 1500); });
-      const c = document.createElement('canvas'); c.width = 72; c.height = 40; c.getContext('2d').drawImage(tv, 0, 0, 72, 40); thumbs.push({ t, c }); }
+      const c = document.createElement('canvas'); c.width = 144; c.height = 80; c.getContext('2d').drawImage(tv, 0, 0, 144, 80); thumbs.push({ t, c }); }
     thumbsOK = true; paintThumbs(); } catch (e) {} }
   async function makeWave() { try {
     const blob = await (await fetch(v.src)).blob(); if (blob.size > 600e6) return;
@@ -154,7 +188,7 @@ export function createTimeline(box, project, pv, opts = {}) {
     for (let i = 0; i < peaks.length; i++) { const s0 = Math.floor(srcAt(i / 200) * sr); let m = 0; for (let j = s0; j < Math.min(ch.length, s0 + per); j++) { const a = Math.abs(ch[j]); if (a > m) m = a; } peaks[i] = m; }
     paintWave(); } catch (e) {} }
   function paintThumbs() { const cv = lane('video')?.querySelector('canvas.thumbs'); if (!cv || !thumbsOK) return; const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height);
-    for (let px = 0; px < cv.width; px += 72) { const t = px / pps; const th = thumbs.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a, thumbs[0]); x.globalAlpha = .85; x.drawImage(th.c, px, 0); } }
+    const tw = cv.height * 1.8; for (let px = 0; px < cv.width; px += tw) { const t = px / pps; const th = thumbs.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a, thumbs[0]); x.globalAlpha = .85; x.drawImage(th.c, px, 0, tw, cv.height); } }
   function paintWave() { const cv = lane('audio')?.querySelector('canvas.wave'); if (!cv || !peaks) return; const x = cv.getContext('2d'), H = cv.height; x.clearRect(0, 0, cv.width, H); x.fillStyle = 'rgba(170,255,190,.9)';
     let mx = 0; peaks.forEach(p => { if (p > mx) mx = p; }); mx = mx || 1; for (let px = 0; px < cv.width; px++) { const p = (peaks[Math.floor(px / pps * 200)] || 0) / mx * (H / 2 - 2); x.fillRect(px, H / 2 - p, 1, Math.max(1, p * 2)); } }
   if (v.src) { makeThumbs(); makeWave(); }
@@ -195,7 +229,7 @@ export function createTimeline(box, project, pv, opts = {}) {
     drag = { c, mode, x0: ev.clientX, y0: ev.clientY, st0: { ...c.st }, moved: false, keepGroup, group: mode === 'm' ? [...sels].filter(x => !isLocked(x.k)).map(x => ({ c: x, st0: { ...x.st } })) : [{ c, st0: { ...c.st } }] }; inner.setPointerCapture(ev.pointerId); });
   /* v17.27: drag a clip like in Premiere. Left / right = time, up / down = track (a higher track is in front; the Scene tracks are
      behind the speaker), on top of another clip = the two swap places (Ctrl = no swap). Esc while dragging cancels. */
-  const bodyEl = box.querySelector('.tlBody');
+  const bodyEl = VB.v.el;
   const clipEl = c => inner.querySelector(`.clip[data-k="${CSS.escape(c.k)}"]`);
   const zone = bg => bg ? sL : gL, rowEl = (bg, i) => lane((bg ? 's' : 'g') + (zone(bg).length - 1 - i));
   const rowOf = c => zone(c.bg).findIndex(L => L.clips.includes(c));
@@ -616,9 +650,9 @@ export function createTimeline(box, project, pv, opts = {}) {
 
   /* re-read your timeline edits after an undo */
   function sync() { if (mkOpen && !marks().some(x => x.id === mkOpen)) closeMark(); clips.forEach(c => { const s = project.timeline[c.k]; c.st = s ? { in: +s.in, out: +s.out, off: +(s.off || 0) } : { in: c.o.in, out: c.o.out, off: 0 }; apply(c); }); pv.refresh(); draw(); showSel(); showKf(); }
-  const ro = new ResizeObserver(() => setZoom(+zoomIn.value)); ro.observe(scroll);
-  setZoom(0); pv.refresh();
-  return { view: () => ({ z: +zoomIn.value, x: scroll.scrollLeft, y: bodyEl.scrollTop }), setView(w) { zoomIn.value = w.z; setZoom(w.z); scroll.scrollLeft = w.x; bodyEl.scrollTop = w.y; },
+  const ro = new ResizeObserver(() => { setZoom(+zoomIn.value); paintBars(); }); ro.observe(scroll);
+  setZoom(0); paintBars(); pv.refresh();
+  return { view: () => ({ z: +zoomIn.value, x: scroll.scrollLeft, y: bodyEl.scrollTop, ya: VB.a.el.scrollTop }), setView(w) { zoomIn.value = w.z; setZoom(w.z); scroll.scrollLeft = w.x; bodyEl.scrollTop = w.y; VB.a.el.scrollTop = w.ya || 0; paintBars(); },
     seek, togglePlay, changesText, vcutText, sync, redraw: () => draw(), now, isLocked, deleteSel, addMark,
     markSel: keys => { sels = new Set(clips.filter(c => keys.includes(c.k))); sel = sels.size ? [...sels].pop() : null; if (sel) msel = null; paintSel(); },
     selectKey: k => { const c = clips.find(x => x.k === k); if (c) { select(c); const el = inner.querySelector(`.clip[data-k="${CSS.escape(k)}"]`); if (el) { const x = el.offsetLeft; if (x < scroll.scrollLeft || x > scroll.scrollLeft + scroll.clientWidth - 40) scroll.scrollLeft = x - 60; el.scrollIntoView({ block: 'nearest' }); } } },

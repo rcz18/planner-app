@@ -1,11 +1,11 @@
-import { createPreview, frameAR, joinGroups } from './engine.js?v=17.29';
-import { createTimeline, fmtTC } from './timeline.js?v=17.29';
-import { attachTools, wireMic } from './tools.js?v=17.29';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.29';
-import { wireRefs, refsText } from './refs.js?v=17.29';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.29';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.29';
-import { openProgress, sound, kindName } from './progress.js?v=17.29';
+import { createPreview, frameAR, joinGroups } from './engine.js?v=17.30';
+import { createTimeline, fmtTC } from './timeline.js?v=17.30';
+import { attachTools, wireMic } from './tools.js?v=17.30';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.30';
+import { wireRefs, refsText } from './refs.js?v=17.30';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.30';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.30';
+import { openProgress, sound, kindName } from './progress.js?v=17.30';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
