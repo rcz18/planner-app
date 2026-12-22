@@ -1,13 +1,13 @@
-import { createPreview, frameAR, joinGroups } from './engine.js?v=17.34';
-import { createTimeline, fmtTC } from './timeline.js?v=17.34';
-import { easeText } from './zoom.js?v=17.34';
-import { createFull } from './full.js?v=17.34';
-import { attachTools, wireMic } from './tools.js?v=17.34';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.34';
-import { wireRefs, refsText } from './refs.js?v=17.34';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.34';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.34';
-import { openProgress, sound, kindName } from './progress.js?v=17.34';
+import { createPreview, frameAR, joinGroups } from './engine.js?v=17.35';
+import { createTimeline, fmtTC } from './timeline.js?v=17.35';
+import { easeText } from './zoom.js?v=17.35';
+import { createFull } from './full.js?v=17.35';
+import { attachTools, wireMic } from './tools.js?v=17.35';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.35';
+import { wireRefs, refsText } from './refs.js?v=17.35';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.35';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.35';
+import { openProgress, sound, kindName } from './progress.js?v=17.35';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

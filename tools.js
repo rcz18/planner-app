@@ -1,6 +1,6 @@
 /* Preview tools: Move / Resize, Zoom / Pan (your camera keys), Draw (+ comment), Dictate. */
-import { easeText } from './zoom.js?v=17.34';
-import { frameWH } from './engine.js?v=17.34';
+import { easeText } from './zoom.js?v=17.35';
+import { frameWH } from './engine.js?v=17.35';
 const FPS = 30;
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 

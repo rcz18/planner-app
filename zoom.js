@@ -2,7 +2,7 @@
    A layer is a stretch of one clip where the camera is not at 100% / centered: an in point, an out point and its own keyframes.
    Outside every layer the picture is at 100%. Nothing new is saved: layers are read from the camera keys (parseZooms) and written
    back as camera keys (writeZooms), so Revise, Export and older projects keep working. */
-import { camAt, bezEase } from './engine.js?v=17.34';
+import { camAt, bezEase } from './engine.js?v=17.35';
 
 export const FPS = 30, F = 1 / FPS, EPS = 0.5 / FPS;
 /* 4 decimals, like the beat and cut times in the plan: with 3, a key on the cut at 9.3844 s became 9.384 s and landed in the clip before */
@@ -155,7 +155,7 @@ export function zoomTrack(T) {
   /* ---- the editor ---- */
   const cur = () => { const h = sel !== null && find(sel); return h ? h.L : null; };
   function open(id) { load(); if (id !== undefined) pick(id); const h = sel !== null && find(sel); if (!h) return; pv.video.pause(); const L = h.L, pad = Math.max(0.25, (L.t1 - L.t0) * 0.12);
-    view = [Math.max(h.g.s0, L.t0 - pad), Math.min(h.g.s1, L.t1 + pad)]; prop = L.keys.some(k => k.s > 1.0015) ? 's' : 'x'; const top = L.keys.reduce((b, k, i) => k.s > L.keys[b].s ? i : b, 0); ks = new Set([top]);
+    view = [Math.max(h.g.s0, L.t0 - pad), Math.min(h.g.s1, L.t1 + pad)]; prop = L.keys.some(k => k.s > 1.0015) ? 's' : 'x'; const far = k => (k.s - 1) * 1000 + Math.abs(k.x) + Math.abs(k.y), top = L.keys.reduce((b, k, i) => far(k) > far(L.keys[b]) ? i : b, 0); ks = new Set([top]);   // starts on the key where the zoom / pan is strongest
     ed.hidden = false; T.seek(L.keys[top].t); paintEd(); T.onPick(info()); }
   function close() { ed.hidden = true; ed.innerHTML = ''; ks = new Set(); gd = null; }
   /* interpolation belongs to the way INTO a key; with only the first key picked it is the way out of it */
@@ -175,7 +175,7 @@ export function zoomTrack(T) {
   function graph(L) { const g = ed.querySelector('.zG'); W = Math.max(160, g.clientWidth); H = Math.max(90, g.clientHeight);
     if (!gd) { const V = L.keys.map(k => k[prop]); if (prop === 's') { bot = 1; top = Math.max(1.2, Math.ceil(Math.max(...V) * 10 + 1) / 10); } else { const m = Math.max(10, Math.ceil(Math.max(...V.map(Math.abs)) / 5 + 1) * 5); bot = -m; top = m; } }
     const u = PROPS[prop][2], fmt = v => +(v * u).toFixed(1) + '%', N = 90; let p = ''; for (let i = 0; i <= N; i++) { const t = L.t0 + (L.t1 - L.t0) * i / N; p += `${X(t).toFixed(1)},${Y(valAt(L, Math.min(t, L.t1 - 1e-4))[prop]).toFixed(1)} `; }
-    const words = (T.words || []).filter(w => w[1] > view[0] && w[0] < view[1]).map(w => `<text class="w" x="${X(Math.max(w[0], view[0])).toFixed(1)}" y="17">${T.esc(w[2])}</text>`).join(''), base = prop === 's' ? 1 : 0;
+    let free = 0; const words = (T.words || []).filter(w => { if (w[1] <= view[0] || w[0] >= view[1]) return false; const x = X(Math.max(w[0], view[0])); if (x < free) return false; free = x + String(w[2]).length * 5.6 + 6; return true; }).map(w => `<text class="w" x="${X(Math.max(w[0], view[0])).toFixed(1)}" y="17">${T.esc(w[2])}</text>`).join(''), base = prop === 's' ? 1 : 0;
     g.innerHTML = `<svg width="${W}" height="${H}"><rect class="rng" x="${X(L.t0)}" y="${G.t - 4}" width="${Math.max(1, X(L.t1) - X(L.t0))}" height="${H - G.t - G.b + 8}"/>${words}` +
       [bot, (bot + top) / 2, top].map(v => `<line class="gl" x1="${G.l}" x2="${W - G.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${G.l - 5}" y="${Y(v) + 3}">${fmt(v)}</text>`).join('') +
       `<line class="off" x1="${X(view[0])}" x2="${X(L.t0)}" y1="${Y(base)}" y2="${Y(base)}"/><line class="off" x1="${X(L.t1)}" x2="${X(view[1])}" y1="${Y(base)}" y2="${Y(base)}"/><polyline class="cv" points="${p}"/>` +
@@ -193,7 +193,7 @@ export function zoomTrack(T) {
     const q = s => ed.querySelector(s); q('.zN').className = 'zN ' + c; q('.zN').textContent = `${n} ${v}`; ed.querySelectorAll('[data-row]').forEach(r => r.classList.toggle('on', r.dataset.row === prop)); fields();
     ed.querySelectorAll('[data-e]').forEach(i => { if (i !== document.activeElement) i.value = (i.dataset.e === 'l' ? L.t0 : L.t1).toFixed(2); });
     const a = easeKeys(L), e = a.length ? L.keys[a[0]].ease : '', io = e ? ioOf(e) : [0, 0], one = [...ks].sort((x, y) => x - y);
-    q('.zW').textContent = one.length > 1 ? `${one.length} keys picked` : one.length ? `Key ${one[0] + 1} of ${L.keys.length} · ${L.keys[one[0]].t.toFixed(2)} s` : L.keys.length > 1 ? 'No key picked: a new value makes a key at the playhead' : '';
+    q('.zW').textContent = one.length > 1 ? `${one.length} keys picked` : one.length ? `Key ${one[0] + 1} of ${L.keys.length} · ${L.keys[one[0]].t.toFixed(2)} s · drag it left / right, type its value at the left` : L.keys.length > 1 ? 'No key picked: a new value makes a key at the playhead' : '';
     q('.zS').textContent = !a.length ? 'Add a second key to ease between them' : a.length > 1 ? `${a.length} moves` : `Key ${a[0]} → key ${a[0] + 1}`; q('.zR').classList.toggle('none', !a.length);
     ed.querySelectorAll('[data-ease]').forEach(b => b.classList.toggle('on', b.dataset.ease === e)); ed.querySelectorAll('[data-io]').forEach(i => { i.value = io[+i.dataset.io]; i.parentElement.querySelector('em').textContent = io[+i.dataset.io]; });
     const hx = [10 + io[0], 110 - io[1]]; q('.zB').innerHTML = `<rect x="10" y="10" width="100" height="80"/>${e ? `<polyline points="${path(e, 10, 10, 100, 80)}"/>` : ''}${e && e !== 'cut' ? `<line x1="10" y1="90" x2="${hx[0]}" y2="90"/><line x1="110" y1="10" x2="${hx[1]}" y2="10"/><circle data-h="0" cx="${hx[0]}" cy="90" r="6"/><circle data-h="1" cx="${hx[1]}" cy="10" r="6"/>` : ''}`;
@@ -208,21 +208,21 @@ export function zoomTrack(T) {
   ed.addEventListener('change', ev => { const d = ev.target.dataset; if (d.p) setProp(d.p, parseFloat(ev.target.value)); else if (d.e) setEdge(d.e, parseFloat(ev.target.value)); else if (d.io) setIO(+d.io, +ev.target.value, true); });
   ed.addEventListener('input', ev => { const d = ev.target.dataset; if (d.io) setIO(+d.io, +ev.target.value, false); });
   ed.addEventListener('keydown', ev => { if (ev.target.tagName !== 'INPUT') return; ev.stopPropagation(); if (ev.key === 'Enter' || ev.key === 'Escape') ev.target.blur(); });
-  /* graph: drag a key = its time (left / right) and value (up / down), Shift = one direction only. Drag anywhere else = the playhead */
+  /* graph: drag a key = its time only (Renz, 23 Dec 2026: up / down is locked, the value is typed at the left). Drag anywhere else = the playhead */
   ed.addEventListener('pointerdown', ev => { if (ev.button !== 0) return; const L = cur(), h = ev.target.dataset.h; if (!L) return;
     if (h !== undefined) { if (T.readOnly) return; ev.preventDefault(); gd = { h: +h }; ed.setPointerCapture(ev.pointerId); return; }
     const g = ev.target.closest('.zG'); if (!g) return; ev.preventDefault(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); ed.setPointerCapture(ev.pointerId); const box = g.getBoundingClientRect(), i = ev.target.dataset.i;
     if (i === undefined) { const two = tap && ev.timeStamp - tap[0] < 450 && Math.hypot(ev.clientX - tap[1], ev.clientY - tap[2]) < 6; tap = two ? null : [ev.timeStamp, ev.clientX, ev.clientY];   // the graph is drawn again on every press, so the browser sends no dblclick here
       if (two) { addKey(Xt(ev.clientX - box.left)); return; }
       gd = { ph: true, box }; ks = new Set(); T.seek(clamp(Xt(ev.clientX - box.left), view[0], view[1])); paintEd(); return; }
-    const n = +i; if (ev.shiftKey) { if (ks.has(n)) ks.delete(n); else ks.add(n); } else if (!ks.has(n)) ks = new Set([n]); gd = { n, box, x: ev.clientX, y: ev.clientY, L: JSON.parse(JSON.stringify(L)), moved: false, solo: !ev.shiftKey }; T.seek(L.keys[n].t); paintEd(); });
+    const n = +i; if (ev.shiftKey) { if (ks.has(n)) ks.delete(n); else ks.add(n); } else if (!ks.has(n)) ks = new Set([n]); gd = { n, box, x: ev.clientX, L: JSON.parse(JSON.stringify(L)), moved: false, solo: !ev.shiftKey }; T.seek(L.keys[n].t); paintEd(); });
   ed.addEventListener('pointermove', ev => { if (!gd) return; const d = gd;
     if (d.h !== undefined) { const r = ed.querySelector('.zB').getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * 120; setIO(d.h, d.h ? 110 - x : x - 10, false); d.moved = true; return; }
     if (d.ph) { T.seek(clamp(Xt(ev.clientX - d.box.left), view[0], view[1])); return; }
-    let dx = ev.clientX - d.x, dy = ev.clientY - d.y; if (!d.moved && Math.abs(dx) + Math.abs(dy) < 4) return; if (T.readOnly || !ks.has(d.n)) return; d.moved = true; if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-    const h = find(sel), O = d.L, a = [...ks].sort((x, y) => x - y), [lo, hi] = room(h.g, (O.t0 + O.t1) / 2, O.id); let dt = dx / (W - G.l - G.r) * (view[1] - view[0]); if (dx) dt = T.snapT(O.keys[d.n].t + dt, true) - O.keys[d.n].t;
+    const dx = ev.clientX - d.x; if (!d.moved && Math.abs(dx) < 4) return; if (T.readOnly || !ks.has(d.n)) return; d.moved = true;
+    const h = find(sel), O = d.L, a = [...ks].sort((x, y) => x - y), [lo, hi] = room(h.g, (O.t0 + O.t1) / 2, O.id); let dt = dx / (W - G.l - G.r) * (view[1] - view[0]); dt = T.snapT(O.keys[d.n].t + dt, true) - O.keys[d.n].t;
     a.forEach(i => { const p = i ? O.keys[i - 1] : null, n = O.keys[i + 1]; if (!ks.has(i - 1)) dt = Math.max(dt, (p ? p.t + F : lo) - O.keys[i].t); if (!ks.has(i + 1)) dt = Math.min(dt, (n ? n.t - F : hi) - O.keys[i].t); });
-    const dv = -dy / (H - G.t - G.b) * (top - bot), L2 = JSON.parse(JSON.stringify(O)); a.forEach(i => { const k = L2.keys[i]; k.t = r4(k.t + dt); if (dy) k[prop] = +clamp(k[prop] + dv, Math.max(bot, PROPS[prop][3]), Math.min(top, PROPS[prop][4])).toFixed(prop === 's' ? 3 : 2); });
+    const L2 = JSON.parse(JSON.stringify(O)); a.forEach(i => { const k = L2.keys[i]; k.t = r4(k.t + dt); });
     const f = L2.keys[0], z = L2.keys[L2.keys.length - 1], of = O.keys[0], oz = O.keys[O.keys.length - 1]; if (f.t < O.t0 || (near(of.t, O.t0) && neutral(of))) L2.t0 = f.t; if (z.t > O.t1 - F / 2 || (near(oz.t, O.t1) && neutral(oz))) L2.t1 = Math.min(hi, z.t);
     if (L2.t1 - L2.t0 < 2 * F) return; put(sel, L2); T.seek(Math.min(L2.keys[d.n].t, L2.t1 - (L2.keys.length > 1 && neutral(L2.keys[d.n]) ? 0 : F))); });
   const up = () => { if (!gd) return; const d = gd; gd = null; if (d.moved) { T.onChange(); if (d.n !== undefined) T.say('Key moved · Ctrl+Z to undo'); } else if (d.n !== undefined && d.solo && ks.size > 1) ks = new Set([d.n]); if (cur()) paintEd(); }; ed.addEventListener('pointerup', up); ed.addEventListener('pointercancel', up);

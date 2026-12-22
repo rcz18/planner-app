@@ -507,8 +507,10 @@ html{--sar:1.7778}
 .zG{flex:1;min-height:90px;position:relative;background:#121215;border:1px solid #2c2c33;border-radius:6px;overflow:hidden;cursor:crosshair;touch-action:none}.zG svg{position:absolute;inset:0;display:block}
 .zG .rng{fill:#e6c23c;fill-opacity:.08;stroke:#e6c23c;stroke-opacity:.35}.zG .gl{stroke:#fff;stroke-opacity:.08}.zG .off{stroke:#8a8a94;stroke-opacity:.5;stroke-dasharray:4 4}.zG .cv{fill:none;stroke:#e6c23c;stroke-width:2}
 .zG text{font:9.5px "Roboto Mono",monospace;fill:#8a8a94;pointer-events:none}.zG .ax{text-anchor:end}.zG .w{font:10px Roboto,sans-serif;fill:#cfcfd8}
-.zG .k{fill:#fff;stroke:#1d1d21;stroke-width:1.5;cursor:grab}.zG .k:hover{fill:var(--orange2)}.zG .k.on{fill:var(--orange);stroke:#fff}.zG .ph{stroke:#ff5a3c;stroke-width:1.5;pointer-events:none}
+.zG .k{fill:#fff;stroke:#1d1d21;stroke-width:1.5;cursor:ew-resize}.zG .k:hover{fill:var(--orange2)}.zG .k.on{fill:var(--orange);stroke:#fff}.zG .ph{stroke:#ff5a3c;stroke-width:1.5;pointer-events:none}
 .zR>b{color:#e6e6ec}.zS{color:var(--dim);margin-left:8px}.zE{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:6px 0}.zE .kfE{width:100%}
 .zC{display:flex;gap:8px;align-items:center}.zB{width:120px;flex:none;touch-action:none}.zB rect{fill:#121215;stroke:#2c2c33}.zB polyline{fill:none;stroke:#4aa3ff;stroke-width:2}.zB line{stroke:#ffb070;stroke-width:1.5}.zB circle{fill:#ffb070;stroke:#1d1d21;cursor:ew-resize}
 .zC .kfIO{display:flex;align-items:center;gap:4px;color:#cfcfd8;margin:5px 0}.zC .kfIO input[type=range]{width:58px}.zR.none .zE,.zR.none .zC{opacity:.35;pointer-events:none}.zF{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
 @media(max-width:900px){.zEd{grid-template-columns:180px minmax(140px,1fr) 215px}.zB{width:90px}}
+/* v17.35: the zoom row stays in view under V1 */
+.thd.trC,.tlLane.trC{position:sticky;bottom:0;z-index:6;background:#24242a;border-top:1px solid #4a4a55}

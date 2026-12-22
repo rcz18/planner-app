@@ -1,9 +1,9 @@
 /* Premiere-style timeline: ruler, beats, words, V tracks (text / animation / scene), V1 video,
    zoom adjustment layers and A1 audio. Drag a clip to move it, drag its edges to trim. */
-import { offOf, brollNow, loadClip, joinGroups } from './engine.js?v=17.34';
-import { zoomTrack } from './zoom.js?v=17.34';
-import { wireMic } from './tools.js?v=17.34';
-import { openStockView } from './stockview.js?v=17.34';
+import { offOf, brollNow, loadClip, joinGroups } from './engine.js?v=17.35';
+import { zoomTrack } from './zoom.js?v=17.35';
+import { wireMic } from './tools.js?v=17.35';
+import { openStockView } from './stockview.js?v=17.35';
 const FPS = 30;
 export const fmtTC = t => { t = Math.max(0, t); const f = Math.round(t * FPS), s = Math.floor(f / FPS), fr = f % FPS; return '00:00:' + String(s).padStart(2, '0') + ':' + String(fr).padStart(2, '0'); };
 const fmtS = t => t.toFixed(2) + ' s';
@@ -77,9 +77,9 @@ export function createTimeline(box, project, pv, opts = {}) {
   gL.slice().reverse().forEach((L, j) => TR.push({ id: 'g' + j, name: 'V' + (nV - j), sub: 'Text / anim', cls: 'trG', h: 24, lane: L }));
   sL.slice().reverse().forEach((L, j) => TR.push({ id: 's' + j, name: 'V' + (sL.length - j + 1), sub: 'Scene', cls: 'trS', h: 24, lane: L }));
   TR.splice(2, 0, { id: 'mine', name: 'Yours', sub: 'Photo / video', cls: 'trM', h: 24 });
-  /* v17.34: the zooms are adjustment layers on their own track (zoom.js). It sits under the words, not above V1: a part with many text tracks would hide it */
-  TR.splice(2, 0, { id: 'cam', name: 'Zoom', sub: 'Adj. layer', cls: 'trC', h: 32 });
-  TR.push({ id: 'video', name: 'V1', sub: 'Video', cls: 'trV', h: 42 }, { id: 'audio', name: 'A1', sub: 'Audio', cls: 'trA', h: 38 });
+  /* v17.34: the zooms are adjustment layers on their own track (zoom.js), under V1 so they are not mixed with the text / animation tracks (Renz, 23 Dec 2026).
+     Its row stays in view at the bottom of the video tracks (.trC is sticky), also on a part with many tracks */
+  TR.push({ id: 'video', name: 'V1', sub: 'Video', cls: 'trV', h: 42 }, { id: 'cam', name: 'Zoom', sub: 'Adj. layer', cls: 'trC', h: 32 }, { id: 'audio', name: 'A1', sub: 'Audio', cls: 'trA', h: 38 });
   const A1KEY = 'planner-a1mute'; let a1m = (() => { try { return localStorage.getItem(A1KEY) === '1'; } catch (e) { return false; } })(); v.muted = a1m;
   const headExtra = t => t.id === 'cam' ? `<button type="button" class="tCamX" title="Add a zoom layer at the playhead (or double-click the empty track)">＋</button>`
     : t.id === 'audio' ? `<button type="button" class="tA1M${a1m ? ' on' : ''}" title="Mute the audio in the preview">${a1m ? '🔇' : '🔊'}</button>` : '';
