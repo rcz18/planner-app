@@ -10,11 +10,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:ital,wght@0,600;0,700;0,800;0,900;1,700;1,800;1,900&family=Roboto:wght@400;500;700;900&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=17.32">
+<link rel="stylesheet" href="app.css?v=17.33">
 </head>
 <body>
 <header class="menubar">
-  <button type="button" class="brand" data-act="home" title="Home"><img src="icons/icon-192.png?v=2" alt=""><b>Preview Studio</b><small class="ver">v17.31</small></button>
+  <button type="button" class="brand" data-act="home" title="Home"><img src="icons/icon-192.png?v=2" alt=""><b>Preview Studio</b><small class="ver">v17.33</small></button>
   <nav class="menu">
     <button type="button" data-act="open" title="Open project (Ctrl+O)">Open…</button>
     <button type="button" data-act="save" title="Save (Ctrl+S)">Save</button>
@@ -29,7 +29,7 @@
   <div id="jobBar" class="jobBar" hidden><div class="pbar"><i></i></div><span></span></div>
   <button type="button" id="applyAllBtn" class="btn applyAllBtn" hidden title="Send every tab's notes and edits to Claude in one go">Apply all changes</button>
   <select id="exportMode" class="modeArrow exportArrow" hidden aria-label="Who does the Export" title="Who does the Export: Claude, or this computer only (Local, no credits)"><option value="claude">Claude</option><option value="local">Local (walang credits)</option></select>
-  <button type="button" id="renderBtn" class="btn exportBtn" hidden title="Export: render this version and put it on its Premiere sequence">⬆ Export</button>
+  <span class="exportCol"><button type="button" id="renderBtn" class="btn exportBtn" hidden title="Export: render this version and put it on its Premiere sequence">⬆ Export</button><button type="button" id="exportAllBtn" class="btn exportAllBtn" hidden title="Export every part (P1, P2, …), one after the other. FULL itself is not exported">⬆ Export all parts</button></span>
 </header>
 
 <section id="start" class="start">
@@ -74,6 +74,6 @@
 <input type="file" id="fileInput" accept=".planner,application/json" hidden>
 <dialog id="localDlg" class="localDlg"><h3></h3><p class="info"></p><div class="rows"></div><div class="dlgBtns"><button type="button" class="btn no">Cancel</button><button type="button" class="btn primary yes">Ilapat (walang Claude)</button></div></dialog>
 <dialog id="dlg"><p></p><div class="dlgBtns"><button type="button" class="btn no"></button><button type="button" class="btn primary yes"></button></div></dialog>
-<script type="module" src="app.js?v=17.32"></script>
+<script type="module" src="app.js?v=17.33"></script>
 </body>
 </html>

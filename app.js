@@ -1,11 +1,12 @@
-import { createPreview, frameAR, joinGroups } from './engine.js?v=17.32';
-import { createTimeline, fmtTC } from './timeline.js?v=17.32';
-import { attachTools, wireMic } from './tools.js?v=17.32';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.32';
-import { wireRefs, refsText } from './refs.js?v=17.32';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.32';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.32';
-import { openProgress, sound, kindName } from './progress.js?v=17.32';
+import { createPreview, frameAR, joinGroups } from './engine.js?v=17.33';
+import { createTimeline, fmtTC } from './timeline.js?v=17.33';
+import { createFull } from './full.js?v=17.33';
+import { attachTools, wireMic } from './tools.js?v=17.33';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.33';
+import { wireRefs, refsText } from './refs.js?v=17.33';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.33';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.33';
+import { openProgress, sound, kindName } from './progress.js?v=17.33';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -169,7 +170,7 @@ async function load(data) {
   Object.keys(orig).forEach(k => delete orig[k]); brandBase = JSON.stringify(P.brand || null); closeBrand();
   P.sequences.forEach(s => { orig[s.id] = JSON.parse(JSON.stringify(s.beats)); });
   savedSig = sig();
-  $('#start').hidden = true; $('#work').hidden = false; $('#renderBtn').hidden = false; $('#exportMode').hidden = false; $('#applyAllBtn').hidden = false; $('#brandBtn').hidden = false; paintBrandBtn(); helperPing().then(helperLocate);
+  $('#start').hidden = true; $('#work').hidden = false; $('#renderBtn').hidden = false; $('#exportAllBtn').hidden = false; $('#exportMode').hidden = false; $('#applyAllBtn').hidden = false; $('#brandBtn').hidden = false; paintBrandBtn(); helperPing().then(helperLocate);
   Object.keys(hist).forEach(k => delete hist[k]); Object.keys(redo).forEach(k => delete redo[k]); Object.keys(last).forEach(k => delete last[k]);
   paintTitle();
   await switchSeq((P.current && P.sequences.find(s => s.id === P.current)) ? P.current : P.sequences[0].id);
@@ -209,6 +210,7 @@ function mount(file) {
   paintTry();
   if (pv && pv.dispose) pv.dispose();
   { const ar = frameAR(proj), mon = $('#monitor'); mon.style.setProperty('--ar', String(ar)); document.documentElement.style.setProperty('--sar', String(ar)); mon.classList.toggle('tall', ar < 1); }
+  $('#timeline').classList.toggle('full', !!S.mirror); if (S.mirror && mountFull()) return;
   pv = createPreview($('#monitor'), proj, mediaURL, { resolve: brollSrc });
   const ro = !!S.mirror;
   tl = createTimeline($('#timeline'), S, pv, { onChange: changedNow, onUndo: undo, status,
@@ -219,7 +221,19 @@ function mount(file) {
   $('#tools').hidden = !!S.mirror; if (S.mirror) $('#toolHint').textContent = 'View only: this tab shows P1–P8 back to back, with every change you make in those tabs.';
   pv.video.addEventListener('loadedmetadata', () => fitFrameToVideo(pv && pv.video), { once: true });
   pv.video.addEventListener('timeupdate', markBeat); pv.video.addEventListener('seeked', markBeat);
-  if (S.mirror) { const pb = $('#timeline .tlPlay'); if (pb) { const b = document.createElement('button'); b.type = 'button'; b.className = 'tlBtn tlRefresh'; b.textContent = '⟳ Refresh FULL'; b.title = 'Get the newest P tabs into FULL'; b.onclick = refreshFull; pb.after(b); } }
+}
+/* v17.33: FULL = the P tabs played back to back by full.js, each one from its own plan, CSS, edits and video. Nothing is copied into FULL and
+   nothing is rendered, so it always shows the newest version of every tab, with no Claude. View only, no layers */
+let fullURLs = [];
+function mountFull() {
+  const parts = (S.mirror || []).map(m => P.sequences.find(s => s.id === m.seq)).filter(Boolean).map(s => { const p = { ...s, beats: JSON.parse(JSON.stringify(orig[s.id] || s.beats)) }; applyLayers(p.beats, s.review.layers); return p; });
+  if (!parts.length) return false;
+  fullURLs.forEach(u => URL.revokeObjectURL(u)); fullURLs = [];
+  const nm = p => p.name || p.id.toUpperCase();
+  pv = tl = createFull($('#monitor'), $('#timeline'), parts, { fps: P.fps, resolve: brollSrc, onTime: () => pv && markBeat(),
+    srcOf: async s => { let f = null; try { f = await withTimeout(findMedia(s, false), 8000, 'Finding the video'); } catch (e) {} if (!(f instanceof File)) return ''; const u = URL.createObjectURL(f); fullURLs.push(u); return u; } });
+  $('#tools').hidden = true; $('#toolHint').textContent = `View only: ${nm(parts[0])}–${nm(parts[parts.length - 1])} back to back, always the newest version of each tab. Edit a part in its own tab.`;
+  return true;
 }
 /* ---------- layers (timeline): your order, deleted layers and new text layers, kept in review.layers ---------- */
 function applyLayers(beats, L) { if (!L) return beats;
@@ -355,21 +369,6 @@ function layersText(s) { const L = s.review.layers; if (!L) return []; const out
   if ((L.order || []).length) out.push('Layer order I set (back → front, keep exactly; later = in front): ' + L.order.filter(k => !del.includes(k) && (!k.startsWith('u:') || added(k))).map(name).join(' · '));
   return out; }
 
-/* Refresh FULL: read the newest P tabs from the project file (unless you have unsaved edits in a tab), then rebuild FULL */
-async function refreshFull() {
-  if (!S || !S.mirror) return; const id = S.id, t = pv ? pv.time() : 0, wasDirty = dirty(); let n = 0;
-  status('Refreshing FULL…');
-  if (fh) { try { const f = await withTimeout(fh.getFile(), 15000, 'Reading the file'); const data = normalize(JSON.parse(await f.text()));
-      (data ? data.sequences : []).forEach(s => { if (s.mirror) return; const i = P.sequences.findIndex(x => x.id === s.id);
-        if (i < 0) { orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences.push(s); n++; return; }
-        const x = P.sequences[i]; if (unsentCount(x) || JSON.stringify([x.version, orig[x.id]]) === JSON.stringify([s.version, s.beats])) return;
-        keepJoins(x, s); orig[s.id] = JSON.parse(JSON.stringify(s.beats)); P.sequences[i] = s; settle(s); delete last[s.id]; delete hist[s.id]; delete redo[s.id]; n++; });
-      lastFileStamp = f.lastModified;
-    } catch (e) { status('Could not read the project file: ' + e.message); } }
-  if (!wasDirty) savedSig = sig();
-  await switchSeq(id); paintTabs(); setTimeout(() => { try { tl && tl.seek(t); } catch (e) {} }, 300);
-  status(n ? `FULL refreshed ✓ ${n} tab${n > 1 ? 's' : ''} updated` : 'FULL refreshed ✓ already up to date');
-}
 function markBeat() { const t = pv.time(); document.querySelectorAll('.beat').forEach(c => c.classList.toggle('live', t >= +c.dataset.t0 && t < +c.dataset.t1)); }
 
 /* ---------- sequence tabs ---------- */
@@ -900,27 +899,27 @@ const paintExportMode = () => { $('#renderBtn').textContent = '⬆ Export · ' +
 $('#exportMode').value = ccGet('planner.exportMode', EXPORT_MODES, 'claude'); paintExportMode();
 $('#exportMode').onchange = () => { ccSet('planner.exportMode', $('#exportMode').value); paintExportMode(); };
 /* one button: render this exact version and apply it to its Premiere sequence (no plan changes) */
-$('#renderBtn').onclick = async () => {
-  if (!P || !S) return;
+async function exportOne(all) {
+  if (!P || !S) return false;
   const local = $('#exportMode').value === 'local';
-  if (local && !(await helperPing())?.localExport) return status('Local export needs Planner Helper 1.7+ running on this computer. Pick Claude, or update the helper.');
+  if (local && !(await helperPing())?.localExport) { status('Local export needs Planner Helper 1.7+ running on this computer. Pick Claude, or update the helper.'); return false; }
   const R = S.review, edits = Object.values(R.picks).filter(Boolean).length + Object.values(R.notes).filter(x => x && x.trim()).length + Object.keys(S.timeline).length + Object.keys(R.moves || {}).length + (R.cams || []).length + (R.drawings || []).length + ((R.general || '').trim() ? 1 : 0) + layerCount(R) + markCount(R);
-  if (edits && !(await ask(`${seqName()} has notes or edits that Claude hasn't done yet. Export ${S.version || 'this version'} as it is now (your notes are ignored)?`, 'Export as is', 'Cancel'))) return;
+  if (edits && !all && !(await ask(`${seqName()} has notes or edits that Claude hasn't done yet. Export ${S.version || 'this version'} as it is now (your notes are ignored)?`, 'Export as is', 'Cancel'))) return false;
   const sent0 = S.review.sent; if (!local) markSent(S);
   const ok = await save({ kind: 'apply', sequence: S.id, at: new Date().toISOString(), summary: `Export ${seqName()} ${S.version || ''}: render exactly as it is in the planner and apply it to its Premiere sequence. No plan changes. RENDER SIZE: ${frameSizeText()}.${muteText(S)}${ownText(S)}${brollText(S)}` });
-  if (!ok) { S.review.sent = sent0; return; }
+  if (!ok) { S.review.sent = sent0; return false; }
   const line = `/planner export ${seqName()}`;
   jobs[seqName().toLowerCase()] = { seq: seqName(), pct: 0, step: 'Waiting for Claude', state: 'waiting', since: new Date().toISOString() };
   if (local) {
     const name = seqName(), key = name.toLowerCase(), btn = $('#renderBtn');
     jobs[key].step = 'Local export: getting the stock'; btn.disabled = true;
     try { await stockFirst(); } finally { btn.disabled = false; }
-    if (seqName() !== name) { delete jobs[key]; return status(`Open ${name} again and press Export: you moved to another tab while the stock was downloading.`); }
+    if (seqName() !== name) { delete jobs[key]; status(`Open ${name} again and press Export: you moved to another tab while the stock was downloading.`); return false; }
     jobs[key] = { ...(jobs[key] || {}), seq: name, step: 'Local export: waiting', state: 'waiting' };
     const m = await dispatch(line, [name], { local: true });
     if (m !== 'code') delete jobs[key];
     $('#sendMsg').innerHTML = m === 'code' ? `Local export for <b>${esc(name)}</b> started ✓ No Claude, no credits. Keep Premiere open with the Claude Apply panel.` : 'Local export did not start.';
-    paintTabs(); return pollSoon();
+    paintTabs(); pollSoon(); return m === 'code';
   }
   /* Export goes to Claude Code on this computer (Planner Helper) like Revise; without the helper it is copied for the Claude chat */
   const mode = await dispatch(line, [seqName()]);
@@ -928,7 +927,19 @@ $('#renderBtn').onclick = async () => {
   const nb = brollList(S).length;
   $('#sendMsg').innerHTML = `Export for <b>${esc(seqName())} ${esc(S.version || '')}</b> saved ✓ ` + sentText(mode, line, `Keep Premiere open with the Claude Apply panel.${nb ? ` Claude downloads ${nb} stock clip${nb > 1 ? 's' : ''} straight into Downloads (no clicks for you) and places ${nb > 1 ? 'them' : 'it'} on ${nb > 1 ? 'their' : 'its'} own track${nb > 1 ? 's' : ''}.` : ''}`);
   status(mode === 'code' ? 'Claude Code is exporting ' + seqName() : mode === 'copied' ? 'Copied: ' + line : 'Saved');
-  paintTabs(); pollSoon();
+  paintTabs(); pollSoon(); return true;
+}
+$('#renderBtn').onclick = () => exportOne();
+/* v17.33: Export all parts = the Export of every P tab (P1, P2, …), one after the other, in the helper's line. FULL itself is never exported */
+$('#exportAllBtn').onclick = async () => {
+  if (!P || !S) return; const parts = P.sequences.filter(s => !s.mirror), back = S.id, btn = $('#exportAllBtn'), local = $('#exportMode').value === 'local', nm = s => s.name || s.id.toUpperCase();
+  if (!parts.length) return;
+  if (!(await helperPing())?.[local ? 'localExport' : 'claude']) return status('Export all parts needs the Planner Helper running on this computer.');
+  const open = parts.filter(s => unsentCount(s)).map(nm);
+  if (!(await ask(`Export all ${parts.length} parts (${nm(parts[0])}–${nm(parts[parts.length - 1])}) with ${local ? 'Local (no credits)' : 'Claude'}? Each part is rendered as it is now and put on its Premiere sequence.${open.length ? ' Notes or edits not done yet are ignored in: ' + open.join(', ') + '.' : ''}`, 'Export all parts', 'Cancel'))) return;
+  btn.disabled = true; let n = 0;
+  try { for (const s of parts) { await switchSeq(s.id); if (S !== s) break; if (await exportOne(true)) n++; else break; } } finally { btn.disabled = false; }
+  await switchSeq(back); $('#sendMsg').textContent = ''; status(n === parts.length ? `Export all parts: ${n} parts are in line ✓ Keep Premiere open with the Claude Apply panel.` : `Export all parts stopped: ${n} of ${parts.length} parts are in line.`);
 };
 
 
@@ -1036,7 +1047,8 @@ function deriveBeats(F) {
 function deriveMirror(F) {
   const nb = deriveBeats(F); if (nb) { F.beats = nb; orig[F.id] = JSON.parse(JSON.stringify(nb)); }
   const R = F.review; R.moves = {}; R.cams = []; R.media = []; R.picks = {}; R.notes = {}; R.drawings = []; R.direct = { note: '', shots: [] }; R.looks = {}; R.idea = ''; R.general = ''; R.marks = []; R.layers = {}; F.timeline = {}; delete F.joins;
-  (F.mirror || []).forEach(m => { const src = P.sequences.find(s => s.id === m.seq); if (!src) return; const off = +m.offset || 0, pre = m.prefix || '';
+  let at = 0;   // v17.33: where each part starts and how long FULL is come from the parts as they are now, not from numbers saved when FULL was made
+  (F.mirror || []).forEach(m => { const src = P.sequences.find(s => s.id === m.seq); if (!src) return; const off = at, pre = m.prefix || ''; at += +src.duration || 0;
     (src.joins || []).forEach(j => (F.joins ||= []).push(j.map(x => pre + x)));
     Object.entries(src.review.moves || {}).forEach(([k, v]) => { R.moves[pre + k] = { ...v }; });
     Object.entries(src.timeline || {}).forEach(([k, v]) => { F.timeline[pre + k] = { in: +(v.in + off).toFixed(3), out: +(v.out + off).toFixed(3), off: v.off || 0 }; });
@@ -1046,8 +1058,8 @@ function deriveMirror(F) {
     (src.review.marks || []).forEach(x => R.marks.push({ ...x, id: pre + x.id, t: +(x.t + off).toFixed(3) }));
     const SL = src.review.layers || {}; ['deleted', 'mute'].forEach(f => (SL[f] || []).forEach(k => { if (!k.startsWith('u:')) (R.layers[f] ||= []).push(pre + k); }));
     Object.entries(SL.swap || {}).forEach(([k, i]) => { (R.layers.swap ||= {})[pre + k] = i; });
-    Object.entries(SL.start || {}).forEach(([k, at]) => { (R.layers.start ||= {})[pre + k] = at; }); });
-  R.cams.sort((a, b) => a.t - b.t);
+    Object.entries(SL.start || {}).forEach(([k, v]) => { (R.layers.start ||= {})[pre + k] = v; }); });
+  R.cams.sort((a, b) => a.t - b.t); if (at) F.duration = +at.toFixed(4);
 }
 
 /* v17.23: the project's frame follows the A-roll. A 4K A-roll (= a 4K Premiere sequence) makes the frame 3840×2160, so every

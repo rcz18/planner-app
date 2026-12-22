@@ -110,9 +110,9 @@ export function createPreview(host, project, src, opts) {
   const live = all.flatMap(b => b.els.filter(e => !e._del));
   const byRank = list => list.map((e, j) => [e, j]).sort((a, b) => (rank(a[0]) - rank(b[0])) || (a[1] - b[1])).map(x => x[0]);
   const bgEls = byRank(live.filter(e => e.bg)), fgEls = byRank(live.filter(e => !e.bg));
-  const v = document.createElement('video');
-  v.src = src || ''; v.preload = 'auto'; v.playsInline = true;
-  el.appendChild(v);
+  /* v17.33: opts.video = a video that FULL (full.js) owns and plays. This preview only draws on it (render): it never loads, plays or seeks it */
+  const own = !opts.video, v = opts.video || document.createElement('video');
+  if (own) { v.src = src || ''; v.preload = 'auto'; v.playsInline = true; el.appendChild(v); }
   const scrim = document.createElement('div'); scrim.className = 'scrim'; el.appendChild(scrim);
   const ovs = [], byK = {}, threes = [], brolls = [];
   const scs = all.filter(b => b.scene); let sbg = null, pc = null, pctx = null;
@@ -121,13 +121,13 @@ export function createPreview(host, project, src, opts) {
     if (e.broll) { const b = brollNow(e), vb = document.createElement('video'); vb.className = 'brollV'; vb.muted = true; vb.playsInline = true; vb.preload = 'auto';
       vb.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:' + (b.fit || 'cover') + ';display:block;pointer-events:none' + (b.css ? ';' + b.css : '');
       d.prepend(vb); const r = { e, d, vb, b }; brolls.push(r);
-      if (b.file && opts.resolve) { vb.addEventListener('loadeddata', () => { if (!dead) syncBroll(lt === undefined ? 0 : lt); }); loadClip(vb, opts.resolve, b.file, b, () => dead); } }
+      if (b.file && opts.resolve) { vb.addEventListener('loadeddata', () => { if (!dead && (own || lt !== undefined)) syncBroll(lt === undefined ? 0 : lt); }); loadClip(vb, opts.resolve, b.file, b, () => dead); } }
     if (e.three) { const cv = document.createElement('canvas'); cv.className = 'c3d'; cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none'; d.appendChild(cv); const r = { e, d, cv, inst: null }; threes.push(r); r.ready = start3(r); }
     const tr = /translate:\s*(-?[\d.]+)cqw\s+(-?[\d.]+)cqw/.exec(e.pos || ''), sc = /(?:^|;)\s*scale:\s*([\d.]+)/.exec(e.pos || '');
     base[e._k] = { x: tr ? +tr[1] : 0, y: tr ? +tr[2] : 0, s: sc ? +sc[1] : 1 }; };
   if (scs.length) { sbg = document.createElement('div'); sbg.className = 'scenebg'; el.appendChild(sbg); }
   bgEls.forEach(mk);
-  if (scs.length) { pc = document.createElement('canvas'); pc.className = 'person'; pc.width = 640; pc.height = 360; el.appendChild(pc); pctx = pc.getContext('2d'); scs.forEach(b => loadMatte(b.scene, () => render(time()))); }
+  if (scs.length) { pc = document.createElement('canvas'); pc.className = 'person'; pc.width = 640; pc.height = 360; el.appendChild(pc); pctx = pc.getContext('2d'); scs.forEach(b => loadMatte(b.scene, () => { if (own) render(time()); else if (lt !== undefined) render(lt); })); }
   fgEls.forEach(mk);
   const baseCams = all.flatMap(b => b.cam || []);
   /* your Zoom/Pan keys replace Claude's camera inside the beats where you set them (blur / darkening kept) */
@@ -224,12 +224,16 @@ export function createPreview(host, project, src, opts) {
   }
   function seek(t) { t = Math.max(0, Math.min(DUR, t)); v.currentTime = toSrc(t); render(t); }
   function playFrom(s, until) { stopAt = until || DUR; s = s >= DUR - 0.05 ? 0 : s; for (let i = 0; i < 20; i++) { const sk = inOff(s); if (!sk) break; s = sk[1]; } seek(Math.min(s, DUR)); v.play().catch(() => {}); }
+  if (own) {
   v.addEventListener('play', () => { cancelAnimationFrame(raf); loop(); });
   v.addEventListener('pause', () => render(time()));
   v.addEventListener('play', () => syncBroll(time()));
   v.addEventListener('seeked', () => { jumping = false; if (v.paused) render(time()); });
   v.addEventListener('loadedmetadata', () => { v.currentTime = toSrc(Math.min(2, DUR / 2)); });
-  applyMoves(); render(0);
+  }
+  applyMoves(); if (own) render(0);
+  /* FULL moved on to another part: this one stops its stock clips and waits */
+  function rest() { lt = undefined; brolls.forEach(r => { try { r.vb.pause(); } catch (err) {} }); }
   function refresh() { ovs.forEach(([, d]) => d.classList.remove('on')); void el.offsetWidth; lt = undefined; render(time()); }
-  return { video: v, render, refresh, playFrom, seek, time, toSrc, cuts, byK, frame: el, applyMoves, camsNow, camBounds, base, dispose, ready3d: () => Promise.all(threes.map(r => r.ready)), has3d: () => threes.length > 0, brolls: () => brolls.map(r => ({ k: r.e._k, file: r.b.file })), zOrder: { bg: bgEls.map(e => e._k), fg: fgEls.map(e => e._k) } };
+  return { video: v, render, rest, refresh, playFrom, seek, time, toSrc, cuts, byK, frame: el, applyMoves, camsNow, camBounds, base, dispose, ready3d: () => Promise.all(threes.map(r => r.ready)), has3d: () => threes.length > 0, brolls: () => brolls.map(r => ({ k: r.e._k, file: r.b.file })), zOrder: { bg: bgEls.map(e => e._k), fg: fgEls.map(e => e._k) } };
 }
