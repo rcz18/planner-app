@@ -1,11 +1,11 @@
-import { createPreview, frameAR, joinGroups } from './engine.js?v=17.30';
-import { createTimeline, fmtTC } from './timeline.js?v=17.30';
-import { attachTools, wireMic } from './tools.js?v=17.30';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.30';
-import { wireRefs, refsText } from './refs.js?v=17.30';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.30';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.30';
-import { openProgress, sound, kindName } from './progress.js?v=17.30';
+import { createPreview, frameAR, joinGroups } from './engine.js?v=17.31';
+import { createTimeline, fmtTC } from './timeline.js?v=17.31';
+import { attachTools, wireMic } from './tools.js?v=17.31';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.31';
+import { wireRefs, refsText } from './refs.js?v=17.31';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.31';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.31';
+import { openProgress, sound, kindName } from './progress.js?v=17.31';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -214,7 +214,7 @@ function mount(file) {
   tl = createTimeline($('#timeline'), S, pv, { onChange: changedNow, onUndo: undo, status,
     onMedia: (k, m) => { if (!tools) return; if (k === 'move') tools.sync(); else if (k === 'select' && !ro) { tools.use('move'); tools.pick('m:' + m.id); } },
     onSelect: (keys, main) => { if (!tools || ro) return; if (keys.length) tools.use('move'); tools.selectKeys(keys, main); },
-    onLayers: ro ? null : setLayerOrder, onBg: ro ? null : setBg, onDelete: ro ? null : deleteLayer, onAddLayer: ro ? null : addLayer, onMute: ro ? null : muteLayers, onSwap: ro ? null : setSwap, onStart: ro ? null : setStart, onLayout: ro ? null : setLayout, onJoin: ro ? null : joinBeats, onSplit: ro ? null : splitBeats, onBeat: id => { const c = document.querySelector(`.beat[data-id="${CSS.escape(id)}"]`); if (c) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, resolve: brollSrc, speaker: speakerName(), ro });
+    onLayers: ro ? null : setLayerOrder, onDelete: ro ? null : deleteLayer, onAddLayer: ro ? null : addLayer, onMute: ro ? null : muteLayers, onSwap: ro ? null : setSwap, onMoreStock: ro ? null : moreStock, onStart: ro ? null : setStart, onLayout: ro ? null : setLayout, onJoin: ro ? null : joinBeats, onSplit: ro ? null : splitBeats, onBeat: id => { const c = document.querySelector(`.beat[data-id="${CSS.escape(id)}"]`); if (c) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, resolve: brollSrc, speaker: speakerName(), ro });
   tools = attachTools({ P: S, pv, tl, host: $('#monitor'), bar: $('#tools'), hint: $('#toolHint'), onChange: changedNow, onAddMedia: addMedia, mediaSrc, onDelete: ro ? null : deleteLayer });
   $('#tools').hidden = !!S.mirror; if (S.mirror) $('#toolHint').textContent = 'View only: this tab shows P1–P8 back to back, with every change you make in those tabs.';
   pv.video.addEventListener('loadedmetadata', () => fitFrameToVideo(pv && pv.video), { once: true });
@@ -245,19 +245,42 @@ function remount(k) { if (!S || !pv) return; const view = tl && tl.view ? tl.vie
   mount(KEEP); const go = () => pv.seek(t);
   go(); if (pv.video.readyState < 1) pv.video.addEventListener('loadedmetadata', go, { once: true });
   if (m && tools) tools.use(m); if (k) { tl.selectKey && tl.selectKey(k); if (m === 'move' && tools) tools.pick(k); } if (view && tl) tl.setView(view); }
-/* right-click a layer: Background = behind Richard (Roto plate), Foreground = in front of him (Graphics) */
+/* drag a layer to the other side of the speaker: Background = behind him (Roto plate), Foreground = in front of him (Graphics) */
 function flipBg(ks, toBg) { const L = S.review.layers ||= {}; let n = 0;
   const planBg = k => { if (k.startsWith('u:')) return false; const [bid, i] = k.split(':'); const b = (orig[S.id] || []).find(x => x.id === bid); return !!(b && b.els[+i] && b.els[+i].bg); };
   ks.filter(k => !k.startsWith('m:')).forEach(k => { const list = L.bg ||= [], i = list.indexOf(k); if (toBg !== planBg(k)) { if (i < 0) list.push(k); } else if (i >= 0) list.splice(i, 1); n++; }); return n; }
-function setBg(ks, toBg) { if (!S || S.mirror || !ks || !ks.length) return; const n = flipBg(ks, toBg), T = (S.review.layers || {}).track; if (T) ks.forEach(k => delete T[k]);
-  if (!n) return; cleanLayers(S.review); changedNow(); remount(ks[0]);
-  status((n > 1 ? n + ' layers' : 'Layer') + (toBg ? ' set to Background · behind Richard, its own layer in Premiere' : ' set to Foreground · in front of Richard (Graphics)') + ' · Ctrl+Z to undo'); }
 /* v17.17: right-click a 🎞 B-roll clip → pick one of its alternatives (i = index in broll.alts, -1 = back to Claude's pick) */
 function setSwap(k, i) { if (!S || S.mirror || !k) return; const [bid, ix] = k.split(':'); const b = (orig[S.id] || []).find(x => x.id === bid), e = b && b.els[+ix];
   if (!e || !e.broll) return; const L = S.review.layers ||= {}; L.swap ||= {};
   if (L.start) delete L.start[k];   // another clip: its own start again
   if (i < 0) delete L.swap[k]; else L.swap[k] = i; cleanLayers(S.review); changedNow(); remount(k);
   const x = i < 0 ? e.broll : e.broll.alts[i]; status(`B-roll: ${(x && (x.name || (x.file || '').split('/').pop())) || 'clip'}${i < 0 ? " (Claude's pick)" : ''} · Ctrl+Z to undo`); }
+/* v17.31: search n more stock clips like the one on the timeline (the helper reads Envato's public search page, no Claude) and add them to its options */
+function stockWords(x, b) {   // "BURNED OUT: stressed man, papers" -> "stressed man papers"
+  const w = String(x.name || '').replace(/^[^a-z]{3,}:\s*/, '').replace(/\([^)]*\)/g, ' ').replace(/\.\w{3,4}$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return (w || b.text || b.title || '').slice(0, 90); }
+async function moreStock(k, n) {
+  const p0 = P, sid = S.id, [bid, ix] = k.split(':');
+  const spot = () => { const b = (orig[sid] || []).find(x => x.id === bid), e = b && b.els[+ix]; return e && e.broll ? { b, B: e.broll } : null; };
+  const working = () => !!hq && [hq.job, ...(hq.queue || [])].some(j => j && /^(running|queued)$/.test(j.state) && [seqName().toLowerCase(), 'all'].includes(String(j.seq).toLowerCase()));
+  const at = spot(); if (!at) throw new Error('This is not a stock clip');
+  if (!fh) throw new Error('Save the project file first');
+  if (working()) throw new Error(`Claude is working on ${seqName()}. Try again when it is done`);
+  if (!(helper && helper.stockSearch)) await helperPing();
+  if (!helper) throw new Error('The Planner Helper is not running on this computer');
+  if (!helper.stockSearch) throw new Error('This needs Planner Helper 1.8+. Run the helper setup again');
+  const { b, B } = at, pick = ((S.review.layers || {}).swap || {})[k], all = [B, ...(B.alts || [])], fr = P.frame || {};
+  const r = await hfetch('/stocksearch', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ q: stockWords((B.alts || [])[pick] || B, b), n, tall: +fr.h > +fr.w, skip: all.map(x => stockIdOf(x.url, x.file)).filter(Boolean) }) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); if (!j.items.length) return [];
+  const changed = new Error('This part changed while searching. Try again');
+  if (P !== p0 || S.id !== sid || working()) throw changed;
+  const cur = await mergeDisk(), now = spot();   // Claude may have saved this part since we read it
+  if (!now || now.B.file !== B.file) { if (cur) await switchSeq(sid); throw changed; }
+  const old = now.B.alts; now.B.alts = (old || []).concat(j.items);
+  if (!await save(undefined, new Set([sid]))) { now.B.alts = old; throw new Error('Could not save the new clips'); }
+  if (cur) await switchSeq(sid);
+  return JSON.parse(JSON.stringify(j.items)); }
 /* v17.28: the stock clip window (double-click a 🎞 clip): at = seconds into the source where the clip starts, null = the plan's own start */
 function setStart(k, at) { if (!S || S.mirror || !k) return; const L = S.review.layers ||= {}; L.start ||= {};
   if (at === null) delete L.start[k]; else L.start[k] = at; cleanLayers(S.review); changedNow(); remount(k);

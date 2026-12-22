@@ -1,8 +1,8 @@
 /* Premiere-style timeline: ruler, beats, words, V tracks (text / animation / scene), V1 video,
    camera keyframes and A1 audio. Drag a clip to move it, drag its edges to trim. */
-import { camAt, offOf, brollNow, bezEase, loadClip, joinGroups } from './engine.js?v=17.30';
-import { wireMic } from './tools.js?v=17.30';
-import { openStockView } from './stockview.js?v=17.30';
+import { camAt, offOf, brollNow, bezEase, loadClip, joinGroups } from './engine.js?v=17.31';
+import { wireMic } from './tools.js?v=17.31';
+import { openStockView } from './stockview.js?v=17.31';
 const FPS = 30;
 export const fmtTC = t => { t = Math.max(0, t); const f = Math.round(t * FPS), s = Math.floor(f / FPS), fr = f % FPS; return '00:00:' + String(s).padStart(2, '0') + ':' + String(fr).padStart(2, '0'); };
 const fmtS = t => t.toFixed(2) + ' s';
@@ -10,7 +10,7 @@ const AUDIO = new Map();   // decoded audio of the last source file, shared by e
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export function createTimeline(box, project, pv, opts = {}) {
-  const { onChange, onSelect, onUndo, onMedia, onLayers, onBg, onDelete, onAddLayer, onMute, status, ro: readOnly } = opts;
+  const { onChange, onSelect, onUndo, onMedia, onLayers, onDelete, onAddLayer, onMute, status, ro: readOnly } = opts;
   const v = pv.video, BEATS = project.beats, W = project.words || [], DUR = project.duration;
   project.timeline = project.timeline || {};
   box.innerHTML = `
@@ -218,7 +218,7 @@ export function createTimeline(box, project, pv, opts = {}) {
   function snapT(t, skip) { if (!snap) return Math.round(t * FPS) / FPS; const th = 7 / pps; let best = null; snapPts(skip).forEach(p => { if (Math.abs(p - t) < th && (best === null || Math.abs(p - t) < Math.abs(best - t))) best = p; }); return best !== null ? best : Math.round(t * FPS) / FPS; }
   let drag = null;
   inner.addEventListener('pointerdown', ev => { const el = ev.target.closest('.clip.cG,.clip.cS'); if (!el) return; ev.preventDefault();
-    // right-click or, on a Mac, Control+click (which arrives as button 0 + ctrlKey): Background / Foreground menu
+    // right-click or, on a Mac, Control+click (which arrives as button 0 + ctrlKey): the 🎞 clip menu
     if (ev.button === 2 || (isMac && ev.ctrlKey && ev.button === 0)) { openCtx(ev, el); return; }
     const c = clips.find(x => x.k === el.dataset.k); if (!c || c.guide) return;
     /* Shift+click adds / removes a layer; dragging one of the selected layers moves them all */
@@ -596,7 +596,7 @@ export function createTimeline(box, project, pv, opts = {}) {
   box.querySelector('.tlMark').onclick = addMark;
   const onDocDown2 = ev => { if (mkOpen && !ev.target.closest('.mkPop,.mk,.tlMark')) closeMark(); }; document.addEventListener('pointerdown', onDocDown2);
 
-  /* right-click a layer: Background (behind the speaker, Roto plate) or Foreground (in front, Graphics); a 🎞 B-roll clip also lists its alternatives */
+  /* right-click a 🎞 B-roll clip: its alternatives, the part that shows, and a search for more stock (v17.31) */
   const ctxM = box.querySelector('.tlCtx'); let ctxKeys = null;
   let ctxN = 0;   // counts menus, so a picture that arrives late never lands in the next one
   const closeCtx = () => { ctxN++; ctxM.hidden = true; ctxKeys = null; ctxM.querySelectorAll('video').forEach(v => { v.removeAttribute('src'); v.load(); v.remove(); }); };
@@ -614,15 +614,27 @@ export function createTimeline(box, project, pv, opts = {}) {
   ctxM.addEventListener('contextmenu', ev => ev.preventDefault());   // Control+click can land on the menu that just opened under the pointer
   const isMac = /Mac/.test(navigator.platform);
   inner.addEventListener('contextmenu', ev => { if (ev.target.closest('.clip')) ev.preventDefault(); });
+  function paintStockMenu(c, note = '') {
+    const B = c.e.broll;
+    ctxM.innerHTML = altsHTML(c) + (opts.onStart ? `<button type="button" data-part="1"><i class="dot jn">🎞</i>Choose the part…<em>which part of the stock clip shows · or double-click it</em></button>` : '') +
+      (opts.onMoreStock ? `<button type="button" data-more="1"><i class="dot jn">🔍</i>Search more stock footage…<em>${esc(note || 'related to this part · from Envato')}</em></button>
+        <form class="ctxMore" hidden><label>How many? <input type="number" min="1" max="20" step="1" value="3" required></label><button type="submit">Search</button></form>` : '');
+    ctxM.querySelectorAll('[data-alt]').forEach(a => { const i = +a.dataset.alt, dot = a.querySelector('.brd'); if (dot) altThumb(dot, i < 0 ? B : B.alts[i]); }); }
+  ctxM.addEventListener('submit', async ev => { ev.preventDefault();
+    const c = clips.find(x => x.k === (ctxKeys && ctxKeys[0])), n = Math.max(1, Math.min(20, Math.round(+ev.target.querySelector('input').value) || 3)); if (!c) return;
+    const id = ctxN, b = ctxM.querySelector('[data-more]'); ev.target.hidden = true; b.hidden = false; b.disabled = true; b.querySelector('em').textContent = `Searching for ${n} more…`;
+    let got = [], note = '';
+    try { got = await opts.onMoreStock(c.k, n); note = got.length ? `${got.length} added` + (got.length < n ? `, no more found` : '') + ' · click to search again' : 'Nothing new found for this clip'; }
+    catch (e) { note = e.message || String(e); }
+    if (got.length) (c.e.broll.alts ||= []).push(...got);
+    say(note); if (id !== ctxN || !alive) return;   // the menu was closed: the new options are there the next time it opens
+    const y = ctxM.scrollTop; paintStockMenu(c, note); fitCtx(); ctxM.scrollTop = y;
+    if (got.length) ctxM.querySelector(`[data-alt="${c.e.broll.alts.length - got.length}"]`)?.scrollIntoView({ block: 'nearest' }); });
   function openCtx(ev, el) {
-    const c = clips.find(x => x.k === el.dataset.k); if (!c || c.guide || readOnly || !onBg) return;
+    const c = clips.find(x => x.k === el.dataset.k); if (!c || c.guide || readOnly) return;
     if (!sels.has(c)) select(c);
-    closeCtx(); const list = [...sels].filter(x => !x.guide); ctxKeys = list.map(x => x.k); const allBg = list.every(x => x.bg), allFg = list.every(x => !x.bg);
-    const n = list.length > 1 ? ` <small>${list.length} layers</small>` : '';
-    const who = (opts.speaker || 'the speaker');
-    ctxM.innerHTML = altsHTML(list.length === 1 ? c : null) + (list.length === 1 && c.e.broll && opts.onStart ? `<button type="button" data-part="1"><i class="dot jn">🎞</i>Choose the part…<em>which part of the stock clip shows · or double-click it</em></button>` : '') + `<button type="button" data-bg="1" class="${allBg ? 'on' : ''}"><i class="dot bgd"></i>Background${n}<em>behind ${esc(who)} · its own layer in Premiere</em></button>` +
-      `<button type="button" data-bg="0" class="${allFg ? 'on' : ''}"><i class="dot fgd"></i>Foreground${n}<em>in front of ${esc(who)} · Graphics</em></button>`;
-    { const B = list.length === 1 && c.e && c.e.broll; if (B) ctxM.querySelectorAll('[data-alt]').forEach(a => { const i = +a.dataset.alt, dot = a.querySelector('.brd'); if (dot) altThumb(dot, i < 0 ? B : B.alts[i]); }); }
+    closeCtx(); const list = [...sels].filter(x => !x.guide); if (list.length !== 1 || !c.e || !c.e.broll) return;   // only a 🎞 clip has a menu
+    ctxKeys = [c.k]; paintStockMenu(c);
     placeCtx(ev); }
   inner.addEventListener('contextmenu', ev => { const bt = ev.target.closest('.bt'); if (!bt) return; ev.preventDefault();
     if (readOnly || !opts.onJoin) { say('Join beats in their own tab; FULL follows'); return; }
@@ -634,6 +646,8 @@ export function createTimeline(box, project, pv, opts = {}) {
   function placeCtx(ev) {
     ctxM.hidden = false; const bx = box.getBoundingClientRect(), mw = ctxM.offsetWidth || 260, mh = ctxM.offsetHeight || 80;
     ctxM.style.left = Math.max(4, Math.min(bx.width - mw - 4, ev.clientX - bx.left)) + 'px'; ctxM.style.top = Math.max(4, Math.min(bx.height - mh - 4, ev.clientY - bx.top)) + 'px'; }
+  /* the menu grew: keep all of it inside the timeline */
+  function fitCtx() { ctxM.style.top = Math.max(4, Math.min(box.clientHeight - ctxM.offsetHeight - 4, parseFloat(ctxM.style.top) || 0)) + 'px'; }
   /* v17.17: B-roll alternatives (right-click a 🎞 clip): the first row is Claude's pick, the rest are the other options; click one to swap it in */
   function altsHTML(c) { const e = c && c.e, B = e && e.broll; if (!B || !B.alts || !B.alts.length || !opts.onSwap) return '';
     const cur = Number.isInteger(B._pick) ? B._pick : -1;
@@ -644,7 +658,7 @@ export function createTimeline(box, project, pv, opts = {}) {
       if (jb.dataset.split) opts.onSplit(jb.dataset.split); else { bsel = new Set([G[0].id]); opts.onJoin(G.flatMap(g => g.ids)); } return; }
     const a = ev.target.closest('[data-alt]'); if (a) { const ks = ctxKeys; closeCtx(); if (ks && ks.length === 1 && opts.onSwap) opts.onSwap(ks[0], +a.dataset.alt); return; }
     if (ev.target.closest('[data-part]')) { const k = ctxKeys && ctxKeys[0]; closeCtx(); openStock(clips.find(x => x.k === k)); return; }
-    const b = ev.target.closest('[data-bg]'); if (!b) return; const ks = ctxKeys; closeCtx(); if (ks && ks.length) onBg(ks, b.dataset.bg === '1'); });
+    const m = ev.target.closest('[data-more]'); if (m) { const f = ctxM.querySelector('.ctxMore'); m.hidden = true; f.hidden = false; fitCtx(); f.scrollIntoView({ block: 'nearest' }); f.querySelector('input').select(); } });
   const onDocDown3 = ev => { if (!ctxM.hidden && !ev.target.closest('.tlCtx')) closeCtx(); }; document.addEventListener('pointerdown', onDocDown3, true);
   const onCtxKey = ev => { if (ev.key !== 'Escape') return; if (!ctxM.hidden) { ev.stopPropagation(); closeCtx(); } else if (bsel.size) { bsel = new Set(); paintBsel(); } }; document.addEventListener('keydown', onCtxKey, true);
 

@@ -442,7 +442,11 @@ html{--sar:1.7778}
 .lookPic img{max-height:46vh}
 /* right-click menu on a timeline layer */
 .tlCtx{position:absolute;z-index:40;min-width:250px;background:var(--panel);border:1px solid #3a3a43;border-radius:9px;box-shadow:0 10px 30px rgba(0,0,0,.55);padding:5px;display:flex;flex-direction:column;gap:2px}
-.tlCtx[hidden]{display:none}
+.tlCtx[hidden],.tlCtx [hidden]{display:none!important}
+.tlCtx{max-height:calc(100% - 8px);overflow-y:auto;box-sizing:border-box}.tlCtx>*{flex:none}
+.ctxMore{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 9px;font:600 13px Roboto;color:var(--text)}
+.ctxMore input{width:58px;margin-left:8px;padding:5px 7px;background:#141418;border:1px solid #3a3a43;border-radius:6px;color:var(--text);font:600 13px "Roboto Mono",monospace}
+.tlCtx .ctxMore button{display:block;padding:6px 14px;background:#e07a1f;color:#141418}.tlCtx .ctxMore button:hover{background:#f08c32}
 .tlCtx button{display:grid;grid-template-columns:16px 1fr;align-items:center;column-gap:8px;text-align:left;background:none;border:0;border-radius:6px;color:var(--text);padding:7px 9px;font:600 13px Roboto;cursor:pointer}
 .tlCtx button:hover{background:#2a2a31}
 .tlCtx button.on{background:#24242b;box-shadow:inset 0 0 0 1px #3a3a43}

@@ -5,7 +5,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), fsp = fs.promises, path = require('path'), os = require('os'), { spawn, spawnSync } = require('child_process');
 
-const VERSION = '1.7.0';   /* 1.7.0: Export "Local": no Claude at all, any hook or part */
+const VERSION = '1.8.0';   /* 1.8.0: /stocksearch, more stock clips for a B-roll clip; 1.7.0: Export "Local": no Claude at all, any hook or part */
 const DIR = __dirname;
 const CFG_FILE = path.join(DIR, 'config.json');
 let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8').replace(/^\uFEFF/, '')); } catch (e) {}
@@ -275,6 +275,28 @@ function cancel(id) {
    (stock_dl.py beside this file: reuses what is there, never downloads twice, old picks go to Downloads/_unused).
    One stock job at a time; it runs beside Claude jobs (it does not use Claude). ---------- */
 const STOCK_PY = path.join(DIR, 'stock_dl.py');
+/* 1.8.0: more stock for one clip, read from Envato's public search pages (watermarked previews; nothing is downloaded or licensed) */
+const unHtml = s => String(s || '').replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(+d)).replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+function stockCards(html) {
+  return html.split('data-testid="video-card"').slice(1).map(c => {
+    const g = re => unHtml((re.exec(c) || [])[1]), href = g(/data-testid="title-link" href="(\/[^"]+-[A-Z0-9]{6,8})"/);
+    return { id: 'envato:' + href.split('-').pop(), ar: +g(/--ar:([\d.]+)/) || 0, file: g(/<video[^>]* src="(https:\/\/[^"]+\.mp4[^"]*)"/), thumb: g(/ poster="(https:\/\/[^"]+)"/),
+      name: g(/data-testid="title-link".*?<span[^>]*>([^<]+)</).trim(), url: href && 'https://elements.envato.com' + href }; }).filter(x => x.url && x.file && x.name); }
+async function stockSearch(b) {
+  const q = String(b.q || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 90), n = Math.max(1, Math.min(20, Math.round(+b.n) || 3));
+  if (!q) throw Object.assign(new Error('This clip has no name to search with.'), { code: 400 });
+  const seen = new Set(Array.isArray(b.skip) ? b.skip.map(String) : []), out = [];
+  for (let pg = 1; pg <= 4 && out.length < n; pg++) {
+    let r; try { r = await fetch('https://elements.envato.com/stock-video/' + q.split(' ').map(encodeURIComponent).join('+') + (pg > 1 ? '/pg-' + pg : ''), { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(20000) }); }
+    catch (e) { throw Object.assign(new Error('Could not reach Envato. Check the internet and try again.'), { code: 502 }); }
+    if (r.status === 404) break;
+    if (!r.ok) throw Object.assign(new Error('Envato did not answer the search (' + r.status + '). Try again later.'), { code: 502 });
+    const html = await r.text(), cards = stockCards(html);
+    if (!cards.length) { if (pg === 1 && html.includes('video-card')) throw Object.assign(new Error('Envato changed its search page, so the helper cannot read it.'), { code: 502 }); break; }
+    for (const { id, ar, ...x } of cards) if (out.length < n && !seen.has(id) && (b.tall ? ar < 1 : ar >= 1)) { seen.add(id); out.push({ ...x, src: 'Envato', at: 1, why: '' }); }
+  }
+  log('stock search', JSON.stringify(q), out.length + '/' + n); return out;
+}
 const stockQ = [], stockHist = []; let stockJob = null, stockSeq = 0;
 const stockPub = j => j && { id: j.id, seq: j.seq, project: j.project, state: j.state, step: j.step, i: j.i, n: j.n, items: j.items, ok: j.ok, unused: j.unused, error: j.error, queuedAt: j.queuedAt, ended: j.ended };
 function pythonExe() { return cfg.python || (process.platform === 'win32' ? 'python' : 'python3'); }
@@ -376,7 +398,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && url.pathname === '/status') {
       const claude = findClaude();
-      return reply(res, origin, 200, { ok: true, helper: VERSION, claude: !!claude, root: ROOT, roots: roots(), locate: true, localExport: fs.existsSync(FAST_PY), stock: fs.existsSync(STOCK_PY), mediaToken: origin ? MEDIA_TOKEN : undefined, busy: !!child, queued: queue.length, queue: true, platform: process.platform,
+      return reply(res, origin, 200, { ok: true, helper: VERSION, claude: !!claude, root: ROOT, roots: roots(), locate: true, localExport: fs.existsSync(FAST_PY), stock: fs.existsSync(STOCK_PY), stockSearch: true, mediaToken: origin ? MEDIA_TOKEN : undefined, busy: !!child, queued: queue.length, queue: true, platform: process.platform,
         loggedIn: (fs.existsSync(path.join(os.homedir(), '.claude', '.credentials.json')) || process.platform === 'darwin') ? true : null });
     }
     if (req.method === 'GET' && url.pathname === '/job') return reply(res, origin, 200, snapshot());
@@ -405,6 +427,10 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/stock') {
       let body = ''; for await (const c of req) { body += c; if (body.length > 200000) break; }
       return reply(res, origin, 200, { ok: true, job: await enqueueStock(JSON.parse(body || '{}')) });
+    }
+    if (req.method === 'POST' && url.pathname === '/stocksearch') {
+      let body = ''; for await (const c of req) { body += c; if (body.length > 20000) break; }
+      return reply(res, origin, 200, { ok: true, items: await stockSearch(JSON.parse(body || '{}')) });
     }
     if (req.method === 'POST' && url.pathname === '/cancel') {
       let body = ''; for await (const c of req) { body += c; if (body.length > 1000) break; }
