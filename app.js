@@ -1,11 +1,11 @@
-import { createPreview, frameAR, joinGroups } from './engine.js?v=17.31';
-import { createTimeline, fmtTC } from './timeline.js?v=17.31';
-import { attachTools, wireMic } from './tools.js?v=17.31';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.31';
-import { wireRefs, refsText } from './refs.js?v=17.31';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.31';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.31';
-import { openProgress, sound, kindName } from './progress.js?v=17.31';
+import { createPreview, frameAR, joinGroups } from './engine.js?v=17.32';
+import { createTimeline, fmtTC } from './timeline.js?v=17.32';
+import { attachTools, wireMic } from './tools.js?v=17.32';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.32';
+import { wireRefs, refsText } from './refs.js?v=17.32';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.32';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.32';
+import { openProgress, sound, kindName } from './progress.js?v=17.32';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -256,9 +256,18 @@ function setSwap(k, i) { if (!S || S.mirror || !k) return; const [bid, ix] = k.s
   if (i < 0) delete L.swap[k]; else L.swap[k] = i; cleanLayers(S.review); changedNow(); remount(k);
   const x = i < 0 ? e.broll : e.broll.alts[i]; status(`B-roll: ${(x && (x.name || (x.file || '').split('/').pop())) || 'clip'}${i < 0 ? " (Claude's pick)" : ''} · Ctrl+Z to undo`); }
 /* v17.31: search n more stock clips like the one on the timeline (the helper reads Envato's public search page, no Claude) and add them to its options */
-function stockWords(x, b) {   // "BURNED OUT: stressed man, papers" -> "stressed man papers"
-  const w = String(x.name || '').replace(/^[^a-z]{3,}:\s*/, '').replace(/\([^)]*\)/g, ' ').replace(/\.\w{3,4}$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  return (w || b.text || b.title || '').slice(0, 90); }
+/* v17.32: a clip must fit the whole video, not only its own line: search from the plan's clip (never from the option that is on, that drifts away),
+   add the topic of the video (brand.stock, e.g. "online business laptop"), and leave out children, school and cartoons unless the plan's clip shows them */
+const STOCK_OFF = /\b(child(ren)?s?|kids?|toddlers?|bab(y|ies)|boys?|girls?|teen(s|ager|agers)?|preschool|kindergarten|elementary|school|classrooms?|crayons?|pencils?|toys?|animat(ed|ion)|cartoon|flat design|2d|icons?)\b/i;
+function stockWords(x, b, topic) {   // "BURNED OUT: stressed man, papers" -> "stressed man papers online business laptop"
+  const w = String(x.name || '').replace(/^[^a-z]{3,}:\s*/, '').replace(/\([^)]*\)/g, ' ').replace(/\.\w{3,4}$/, '').replace(/[\p{L}\p{N}]+['\u2019]s\b/gu, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const T = String(topic || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 4), out = [];
+  if (!T.length) return (w || b.text || b.title || '').slice(0, 90);
+  for (const x of (w || b.text || b.title || '').toLowerCase().split(/\s+/)) {   // Envato answers a long search with an error: the key words only, about 52 letters with the topic
+    if (/^(a|an|the|on|in|at|to|of|for|and|with|his|her|their|own|up)$/.test(x) || T.includes(x) || out.includes(x)) continue;
+    if (out.concat(x, T).join(' ').length > 52) break; out.push(x); }
+  return out.concat(T).join(' '); }
+const stockFits = (x, clip) => STOCK_OFF.test(clip.name || '') || !STOCK_OFF.test(x.name || '');
 async function moreStock(k, n) {
   const p0 = P, sid = S.id, [bid, ix] = k.split(':');
   const spot = () => { const b = (orig[sid] || []).find(x => x.id === bid), e = b && b.els[+ix]; return e && e.broll ? { b, B: e.broll } : null; };
@@ -269,10 +278,10 @@ async function moreStock(k, n) {
   if (!(helper && helper.stockSearch)) await helperPing();
   if (!helper) throw new Error('The Planner Helper is not running on this computer');
   if (!helper.stockSearch) throw new Error('This needs Planner Helper 1.8+. Run the helper setup again');
-  const { b, B } = at, pick = ((S.review.layers || {}).swap || {})[k], all = [B, ...(B.alts || [])], fr = P.frame || {};
+  const { b, B } = at, all = [B, ...(B.alts || [])], fr = P.frame || {};
   const r = await hfetch('/stocksearch', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ q: stockWords((B.alts || [])[pick] || B, b), n, tall: +fr.h > +fr.w, skip: all.map(x => stockIdOf(x.url, x.file)).filter(Boolean) }) });
-  const j = await r.json(); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); if (!j.items.length) return [];
+    body: JSON.stringify({ q: stockWords(B, b, (P.brand || {}).stock), n: Math.min(20, n + 8), tall: +fr.h > +fr.w, skip: all.map(x => stockIdOf(x.url, x.file)).filter(Boolean) }) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); j.items = j.items.filter(x => stockFits(x, B)).slice(0, n); if (!j.items.length) return [];
   const changed = new Error('This part changed while searching. Try again');
   if (P !== p0 || S.id !== sid || working()) throw changed;
   const cur = await mergeDisk(), now = spot();   // Claude may have saved this part since we read it

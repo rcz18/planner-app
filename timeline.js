@@ -1,8 +1,8 @@
 /* Premiere-style timeline: ruler, beats, words, V tracks (text / animation / scene), V1 video,
    camera keyframes and A1 audio. Drag a clip to move it, drag its edges to trim. */
-import { camAt, offOf, brollNow, bezEase, loadClip, joinGroups } from './engine.js?v=17.31';
-import { wireMic } from './tools.js?v=17.31';
-import { openStockView } from './stockview.js?v=17.31';
+import { camAt, offOf, brollNow, bezEase, loadClip, joinGroups } from './engine.js?v=17.32';
+import { wireMic } from './tools.js?v=17.32';
+import { openStockView } from './stockview.js?v=17.32';
 const FPS = 30;
 export const fmtTC = t => { t = Math.max(0, t); const f = Math.round(t * FPS), s = Math.floor(f / FPS), fr = f % FPS; return '00:00:' + String(s).padStart(2, '0') + ':' + String(fr).padStart(2, '0'); };
 const fmtS = t => t.toFixed(2) + ' s';
@@ -617,7 +617,7 @@ export function createTimeline(box, project, pv, opts = {}) {
   function paintStockMenu(c, note = '') {
     const B = c.e.broll;
     ctxM.innerHTML = altsHTML(c) + (opts.onStart ? `<button type="button" data-part="1"><i class="dot jn">🎞</i>Choose the part…<em>which part of the stock clip shows · or double-click it</em></button>` : '') +
-      (opts.onMoreStock ? `<button type="button" data-more="1"><i class="dot jn">🔍</i>Search more stock footage…<em>${esc(note || 'related to this part · from Envato')}</em></button>
+      (opts.onMoreStock ? `<button type="button" data-more="1"><i class="dot jn">🔍</i>Search more stock footage…<em>${esc(note || 'fits this part and the whole video · from Envato')}</em></button>
         <form class="ctxMore" hidden><label>How many? <input type="number" min="1" max="20" step="1" value="3" required></label><button type="submit">Search</button></form>` : '');
     ctxM.querySelectorAll('[data-alt]').forEach(a => { const i = +a.dataset.alt, dot = a.querySelector('.brd'); if (dot) altThumb(dot, i < 0 ? B : B.alts[i]); }); }
   ctxM.addEventListener('submit', async ev => { ev.preventDefault();
