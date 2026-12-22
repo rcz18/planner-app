@@ -1,8 +1,9 @@
 /* Premiere-style timeline: ruler, beats, words, V tracks (text / animation / scene), V1 video,
-   camera keyframes and A1 audio. Drag a clip to move it, drag its edges to trim. */
-import { camAt, offOf, brollNow, bezEase, loadClip, joinGroups } from './engine.js?v=17.33';
-import { wireMic } from './tools.js?v=17.33';
-import { openStockView } from './stockview.js?v=17.33';
+   zoom adjustment layers and A1 audio. Drag a clip to move it, drag its edges to trim. */
+import { offOf, brollNow, loadClip, joinGroups } from './engine.js?v=17.34';
+import { zoomTrack } from './zoom.js?v=17.34';
+import { wireMic } from './tools.js?v=17.34';
+import { openStockView } from './stockview.js?v=17.34';
 const FPS = 30;
 export const fmtTC = t => { t = Math.max(0, t); const f = Math.round(t * FPS), s = Math.floor(f / FPS), fr = f % FPS; return '00:00:' + String(s).padStart(2, '0') + ':' + String(fr).padStart(2, '0'); };
 const fmtS = t => t.toFixed(2) + ' s';
@@ -39,10 +40,9 @@ export function createTimeline(box, project, pv, opts = {}) {
       <span class="tlAddMenu" hidden><button type="button" data-add="text">T&nbsp; Text layer</button><button type="button" data-add="media">🖼&nbsp; Photo / video</button>
         <span class="tlAddText" hidden><input type="text" placeholder="Type the text, then Enter"><button type="button" data-add="ok">Add</button></span></span></span>
   </div>
-  <div class="kfEd" hidden></div>
   <div class="mkPop" hidden></div>
   <div class="tlCtx" hidden></div>
-  <div class="tlBody"><div class="tlHeads"></div><div class="tlScroll"><div class="tlInner"><div class="tlPH"><i></i></div></div></div><div class="tlBars"></div></div>`;
+  <div class="tlBody"><div class="tlHeads"></div><div class="tlScroll"><div class="tlInner"><div class="tlPH"><i></i></div></div></div><div class="tlBars"></div><div class="zEd" hidden></div></div>`;
   const heads = box.querySelector('.tlHeads'), scroll = box.querySelector('.tlScroll'), inner = box.querySelector('.tlInner'), ph = box.querySelector('.tlPH');
   const tcEl = box.querySelector('.tlTC'), selEl = box.querySelector('.tlSel'), zoomIn = box.querySelector('.tlZoom input');
 
@@ -77,12 +77,11 @@ export function createTimeline(box, project, pv, opts = {}) {
   gL.slice().reverse().forEach((L, j) => TR.push({ id: 'g' + j, name: 'V' + (nV - j), sub: 'Text / anim', cls: 'trG', h: 24, lane: L }));
   sL.slice().reverse().forEach((L, j) => TR.push({ id: 's' + j, name: 'V' + (sL.length - j + 1), sub: 'Scene', cls: 'trS', h: 24, lane: L }));
   TR.splice(2, 0, { id: 'mine', name: 'Yours', sub: 'Photo / video', cls: 'trM', h: 24 });
-  /* Cam track: ◆ makes it tall so every keyframe is big, draggable (time + zoom) and editable */
-  const CXKEY = 'planner-camx'; let camX = (() => { try { return localStorage.getItem(CXKEY) === '1'; } catch (e) { return false; } })();
-  const camH = () => camX ? 118 : 22;
-  TR.push({ id: 'video', name: 'V1', sub: 'Video', cls: 'trV', h: 42 }, { id: 'cam', name: 'Cam', sub: 'Zoom / pan', cls: 'trC', h: camH() }, { id: 'audio', name: 'A1', sub: 'Audio', cls: 'trA', h: 38 });
+  /* v17.34: the zooms are adjustment layers on their own track (zoom.js). It sits under the words, not above V1: a part with many text tracks would hide it */
+  TR.splice(2, 0, { id: 'cam', name: 'Zoom', sub: 'Adj. layer', cls: 'trC', h: 32 });
+  TR.push({ id: 'video', name: 'V1', sub: 'Video', cls: 'trV', h: 42 }, { id: 'audio', name: 'A1', sub: 'Audio', cls: 'trA', h: 38 });
   const A1KEY = 'planner-a1mute'; let a1m = (() => { try { return localStorage.getItem(A1KEY) === '1'; } catch (e) { return false; } })(); v.muted = a1m;
-  const headExtra = t => t.id === 'cam' ? `<button type="button" class="tCamX${camX ? ' on' : ''}" title="Show the camera keyframes big: drag to move, drag up / down to zoom, click to edit, double-click to add">◆ Keys</button>`
+  const headExtra = t => t.id === 'cam' ? `<button type="button" class="tCamX" title="Add a zoom layer at the playhead (or double-click the empty track)">＋</button>`
     : t.id === 'audio' ? `<button type="button" class="tA1M${a1m ? ' on' : ''}" title="Mute the audio in the preview">${a1m ? '🔇' : '🔊'}</button>` : '';
   const RULER = 24;
   /* track lock (like Premiere): a locked track's clips cannot be picked, moved or deleted */
@@ -95,8 +94,7 @@ export function createTimeline(box, project, pv, opts = {}) {
   const trackOf = k => { if (String(k).startsWith('m:')) return 'mine'; const t = TR.find(x => x.lane && x.lane.clips.some(c => c.k === k)); return t ? t.id : null; };
   const isLocked = k => { const c = clips.find(x => x.k === k); return (c && c.guide) || locks.has(trackOf(k)); };   // roto guides are always locked
   heads.addEventListener('click', ev => {
-    if (ev.target.closest('.tCamX')) { camX = !camX; try { localStorage.setItem(CXKEY, camX ? '1' : ''); } catch (e) {} const h = camH() + 'px';
-      heads.querySelector('.thd[data-tr="cam"]').style.height = h; lane('cam').style.height = h; ev.target.closest('.tCamX').classList.toggle('on', camX); draw(); showKf(); paintBars(); if (camX) lane('cam').scrollIntoView({ block: 'nearest' }); return; }
+    if (ev.target.closest('.tCamX')) { zoom.add(now()); return; }
     if (ev.target.closest('.tA1M')) { a1m = !a1m; v.muted = a1m; try { localStorage.setItem(A1KEY, a1m ? '1' : ''); } catch (e) {} const b2 = ev.target.closest('.tA1M'); b2.textContent = a1m ? '🔇' : '🔊'; b2.classList.toggle('on', a1m); return; }
     const b = ev.target.closest('.tLock'); if (!b) return; const id = b.dataset.lock;
     if (locks.has(id)) locks.delete(id); else locks.add(id); try { localStorage.setItem(LKEY, JSON.stringify([...locks])); } catch (e) {}
@@ -112,7 +110,7 @@ export function createTimeline(box, project, pv, opts = {}) {
   const VB = {}; ['v', 'a'].forEach(p => { const q = p === 'v' ? '.pV' : '.pA'; VB[p] = { el: inner.querySelector(q), hd: heads.querySelector(q), bar: bars.querySelector(`.tlVB[data-p="${p}"]`) }; VB[p].th = VB[p].bar.firstElementChild; });
   const VKEY = 'planner-tracks', VN = { v: 1, a: 1, h: 58 }; let VS = { ...VN }; try { VS = { ...VN, ...JSON.parse(localStorage.getItem(VKEY) || '{}') }; } catch (e) {}
   const saveVS = () => { try { localStorage.setItem(VKEY, JSON.stringify(VS)); } catch (e) {} };
-  function trackHeights() { TR.forEach(t => { if (t.id === 'cam') return; const h = Math.round(isA(t) ? Math.max(t.h * VS.a, VB.a.el.clientHeight) : t.h * VS.v) + 'px'; /* one audio track: it fills its side */ lane(t.id).style.height = h; heads.querySelector(`.thd[data-tr="${t.id}"]`).style.height = h; }); }
+  function trackHeights() { TR.forEach(t => { const h = Math.round(isA(t) ? Math.max(t.h * VS.a, VB.a.el.clientHeight) : t.h * VS.v) + 'px'; /* one audio track: it fills its side */ lane(t.id).style.height = h; heads.querySelector(`.thd[data-tr="${t.id}"]`).style.height = h; }); }
   function paintBars() {
     const sbar = scroll.offsetHeight - scroll.clientHeight, room = scroll.clientHeight - RULER - 7, h = clampN(VS.h, 26, Math.max(26, room - 50)) + 'px';
     [inner, heads].forEach(x => { x.querySelector('.pA').style.height = h; }); VB.a.bar.style.height = h; trackHeights(); heads.style.paddingBottom = bars.style.paddingBottom = sbar + 'px';
@@ -137,8 +135,8 @@ export function createTimeline(box, project, pv, opts = {}) {
     const up = () => { if (d) { d = null; saveVS(); draw(); } }; x.addEventListener('pointerup', up); x.addEventListener('pointercancel', up); });
   trackHeights();
 
-  let pps = 100, sel = null, sels = new Set(), msel = null, mdr = null;
-  let kSel = null, kdr = null, mkOpen = null, mkdr = null;   // selected camera key (its time), key drag, open marker, marker drag
+  let zoom = null, pps = 100, sel = null, sels = new Set(), msel = null, mdr = null;
+  let mkOpen = null, mkdr = null;   // open marker, marker drag
   const mineList = () => ((project.review || {}).media || []);
   const fitPPS = () => Math.max(30, (scroll.clientWidth - 8) / DUR);
   const setZoom = z => { pps = fitPPS() * Math.pow(8, z / 100); draw(); };
@@ -165,7 +163,7 @@ export function createTimeline(box, project, pv, opts = {}) {
     const cuts = [...new Set([...BEATS.filter(b => b.cut).map(b => b.t0), ...cutsL.slice(1).map(c => c[0])])];
     lane('video').innerHTML = `<div class="clip cV" style="left:0;width:${DUR * pps}px"><canvas class="thumbs" style="width:100%" width="${Math.round(DUR * pps)}" height="${Math.max(16, lane('video').clientHeight - 2)}"></canvas><span>${esc(project.media?.video?.split('/').pop() || 'Video')}</span>${cuts.map(t => `<i class="cut" style="left:${t * pps}px"></i>`).join('')}${vcHTML()}</div>`;
     paintThumbs();
-    drawCam(); drawMarks();
+    zoom.draw(); drawMarks();
     lane('audio').innerHTML = `<div class="clip cA" style="left:0;width:${DUR * pps}px"><canvas class="wave" style="width:100%" width="${Math.round(DUR * pps)}" height="${Math.max(16, lane('audio').clientHeight - 2)}"></canvas></div>`;
     paintWave(); movePH();
   }
@@ -196,7 +194,7 @@ export function createTimeline(box, project, pv, opts = {}) {
   /* playhead + transport */
   const now = () => pv.time();
   function movePH() { ph.style.left = (now() * pps) + 'px'; tcEl.textContent = fmtTC(now()); }
-  let alive = true; (function loop() { if (!alive) return; movePH(); if (!v.paused) { const x = now() * pps; if (x > scroll.scrollLeft + scroll.clientWidth - 30 || x < scroll.scrollLeft) scroll.scrollLeft = x - 60; } requestAnimationFrame(loop); })();
+  let alive = true; (function loop() { if (!alive) return; movePH(); zoom && zoom.tick(); if (!v.paused) { const x = now() * pps; if (x > scroll.scrollLeft + scroll.clientWidth - 30 || x < scroll.scrollLeft) scroll.scrollLeft = x - 60; } requestAnimationFrame(loop); })();
   const playBtn = box.querySelector('.tlPlay'); const setIcon = () => { playBtn.textContent = v.paused ? '▶' : '❚❚'; };
   v.addEventListener('play', setIcon); v.addEventListener('pause', setIcon);
   function togglePlay() { if (v.paused) { const t = now(); pv.playFrom(t >= DUR - 0.05 ? 0 : t); } else v.pause(); }
@@ -205,17 +203,17 @@ export function createTimeline(box, project, pv, opts = {}) {
   box.querySelectorAll('.tlStep').forEach(b => b.onclick = () => seek(Math.round(now() * FPS + +b.dataset.d) / FPS));
   let scrub = false; const tAt = cx => (cx - inner.getBoundingClientRect().left) / pps;
   inner.addEventListener('pointerdown', ev => { if (bsel.size && !ev.target.closest('.bt')) { bsel = new Set(); paintBsel(); } }, true);
-  inner.addEventListener('pointerdown', ev => { if (ev.target.closest('.clip.cG,.clip.cS,.clip.cM,.trC .kf,.mk')) return;
+  inner.addEventListener('pointerdown', ev => { if (ev.target.closest('.clip.cG,.clip.cS,.clip.cM,.clip.cZ,.mk')) return;
     const bt = ev.target.closest('.bt'); if (bt) { if (ev.button === 2 || (isMac && ev.ctrlKey)) return;   // right-click keeps the picked beats
-      if (sels.size) select(null); pickBeat(bt.dataset.b, ev.shiftKey); if (ev.shiftKey) { ev.preventDefault(); return; } } if (ev.target.closest('.trC') && camX) return; scrub = true; inner.setPointerCapture(ev.pointerId); seek(tAt(ev.clientX)); });
+      if (sels.size) select(null); pickBeat(bt.dataset.b, ev.shiftKey); if (ev.shiftKey) { ev.preventDefault(); return; } } zoom.clear(); scrub = true; inner.setPointerCapture(ev.pointerId); seek(tAt(ev.clientX)); });
   inner.addEventListener('pointermove', ev => { if (scrub) seek(tAt(ev.clientX)); });
   inner.addEventListener('pointerup', () => { scrub = false; });
 
   /* edit */
   let snap = true; const snapBtn = box.querySelector('.tlSnap'); const setSnap = on => { snap = on; snapBtn.classList.toggle('on', on); }; snapBtn.onclick = () => setSnap(!snap);
   const undo = [];
-  const snapPts = skip => { const p = [now(), 0, DUR]; BEATS.forEach(b => p.push(b.t0, Math.min(b.t1, DUR))); W.forEach(w => p.push(w[0], w[1])); clips.forEach(c => { if (c !== skip) p.push(c.st.in, c.st.out); }); return p; };
-  function snapT(t, skip) { if (!snap) return Math.round(t * FPS) / FPS; const th = 7 / pps; let best = null; snapPts(skip).forEach(p => { if (Math.abs(p - t) < th && (best === null || Math.abs(p - t) < Math.abs(best - t))) best = p; }); return best !== null ? best : Math.round(t * FPS) / FPS; }
+  const snapPts = (skip, noPH) => { const p = noPH ? [0, DUR] : [now(), 0, DUR]; BEATS.forEach(b => p.push(b.t0, Math.min(b.t1, DUR))); W.forEach(w => p.push(w[0], w[1])); clips.forEach(c => { if (c !== skip) p.push(c.st.in, c.st.out); }); return p; };
+  function snapT(t, skip, noPH) { if (!snap) return Math.round(t * FPS) / FPS; const th = 7 / pps; let best = null; snapPts(skip, noPH).forEach(p => { if (Math.abs(p - t) < th && (best === null || Math.abs(p - t) < Math.abs(best - t))) best = p; }); return best !== null ? best : Math.round(t * FPS) / FPS; }
   let drag = null;
   inner.addEventListener('pointerdown', ev => { const el = ev.target.closest('.clip.cG,.clip.cS'); if (!el) return; ev.preventDefault();
     // right-click or, on a Mac, Control+click (which arrives as button 0 + ctrlKey): the 🎞 clip menu
@@ -323,7 +321,9 @@ export function createTimeline(box, project, pv, opts = {}) {
     if (isLocked(c.k)) { say('That track is locked'); return; } v.pause();
     openStockView({ e: c.e, len: c.st.out - c.st.in, label: c.label }, { resolve: opts.resolve, onUse: at => { const t = now(); if (t < c.st.in || t >= c.st.out) seek(c.st.in + 0.02); opts.onStart(c.k, at); } }); }
   let taps = []; inner.addEventListener('pointerdown', ev => { const el = ev.target.closest('.clip'); taps = [...taps.slice(-1), { k: el && el.dataset.k, at: ev.timeStamp }]; }, true);
-  inner.addEventListener('dblclick', () => { const t = taps[0], c = taps.length === 2 && taps[1].at - t.at < 900 && clips.find(x => x.k === t.k); taps = [];
+  inner.addEventListener('dblclick', ev => { const t = taps[0], two = taps.length === 2 && taps[1].at - t.at < 900, c = two && clips.find(x => x.k === t.k); taps = [];
+    if (two && String(t.k).startsWith('z:')) { zoom.open(+t.k.slice(2)); return; }
+    if (two && !t.k) { const el = document.elementFromPoint(ev.clientX, ev.clientY); if (el && el.closest('.tlLane.trC')) zoom.add(tAt(ev.clientX)); return; }
     if (!c || !c.e.broll) return; if (sel !== c && !c.guide) select(c); openStock(c); });
   function paintSel() { Object.values(pv.byK).forEach(d => d.classList.remove('pa-sel')); sels.forEach(x => x.d && x.d.classList.add('pa-sel'));
     inner.querySelectorAll('.clip.sel').forEach(x => x.classList.remove('sel')); sels.forEach(x => inner.querySelector(`.clip[data-k="${CSS.escape(x.k)}"]`)?.classList.add('sel')); showSel(); }
@@ -331,7 +331,7 @@ export function createTimeline(box, project, pv, opts = {}) {
     if (c && vSel) { vSel = null; }
     if (add && c) { if (sels.has(c)) { sels.delete(c); if (sel === c) sel = [...sels].pop() || null; } else { sels.add(c); sel = c; } }
     else { sels = new Set(c ? [c] : []); sel = c || null; }
-    if (sel) msel = null; if (c && kSel !== null) { kSel = null; kMulti = new Set(); drawCam(); showKf(); } paintSel(); onSelect && onSelect([...sels].map(x => x.k), sel ? sel.k : null); }
+    if (sel) msel = null; if (c) zoom.clear(); paintSel(); onSelect && onSelect([...sels].map(x => x.k), sel ? sel.k : null); }
   function showSel() { const r = box.querySelector('.tlReset'); upB.disabled = downB.disabled = !sel || sels.size !== 1; delB.disabled = !sels.size && !msel; muteB.disabled = !onMute || (!sels.size && !msel);
     { const offNow = sel ? sel.off : msel ? !!(mineList().find(x => x.id === msel) || {}).off : false; muteB.textContent = offNow ? '◉ Unmute' : '⊘ Mute'; }
     if (!sel) { selEl.textContent = msel ? 'Your photo/video selected' : ''; r.disabled = true; return; } r.disabled = false;
@@ -350,10 +350,10 @@ export function createTimeline(box, project, pv, opts = {}) {
     if (ev.key === 'Escape' && vSel) { vSel = null; draw(); showSel(); return; }
     if (ev.shiftKey && ev.key.toLowerCase() === 'e' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); muteSel(); return; }
     if (ev.key.toLowerCase() === 'm' && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); addMark(); return; }
-    if ((ev.key === 'Delete' || ev.key === 'Backspace') && !ev.ctrlKey && !ev.metaKey) { if (sel || msel) { ev.preventDefault(); deleteSel(); } else if (kSel !== null) { ev.preventDefault(); delKey(); } return; }
-    if (ev.key === 'Escape' && kSel !== null) { kSel = null; kMulti = new Set(); drawCam(); showKf(); return; }
-    if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'c' && !sel && !msel) { const sl = window.getSelection && String(window.getSelection() || ''); if (!sl) { ev.preventDefault(); copyKeys(); } return; }
-    if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'v' && camClip) { ev.preventDefault(); pasteKeys(); return; }
+    if ((ev.key === 'Delete' || ev.key === 'Backspace') && !ev.ctrlKey && !ev.metaKey) { if (zoom.picked() !== null) { ev.preventDefault(); if (zoom.isOpen() && zoom.keysPicked()) zoom.delKeys(); else zoom.del(); } else if (sel || msel) { ev.preventDefault(); deleteSel(); } return; }
+    if (ev.key === 'Escape' && zoom.picked() !== null) { if (zoom.isOpen()) zoom.close(); else { zoom.clear(); showSel(); } return; }
+    if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'c' && !sel && !msel) { const sl = window.getSelection && String(window.getSelection() || ''); if (!sl && zoom.copy()) ev.preventDefault(); return; }
+    if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'v') { if (zoom.paste()) ev.preventDefault(); return; }
     if (ev.key.toLowerCase() === 'g' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { setGuides(!guides); return; }
     if (ev.code === 'Space') { ev.preventDefault(); togglePlay(); }
     else if (ev.key === 'ArrowLeft') { ev.preventDefault(); seek(Math.round(now() * FPS - (ev.shiftKey ? FPS : 1)) / FPS); }
@@ -455,108 +455,10 @@ export function createTimeline(box, project, pv, opts = {}) {
   setGuides((() => { try { return localStorage.getItem(GKEY) === '1'; } catch (e) { return false; } })());
 
 
-  /* ---------- camera keyframes (Cam track) ----------
-     Claude's keys are orange, yours are green. Editing one of Claude's keys first copies that beat's camera into your keys
-     (your keys replace Claude's camera inside their beat), so nothing else in the beat changes. */
+  /* ---------- zoom layers (v17.34, zoom.js): the camera keys as adjustment layers; double-click one for its keyframes ---------- */
   const R_ = () => (project.review ||= {});
-  const ukeys = () => (R_().cams ||= []);
-  const camsAll = () => pv.camsNow ? pv.camsNow() : BEATS.flatMap(b => b.cam || []);
-  const beatOf = t => BEATS.find(b => t >= b.t0 - 1e-6 && t < b.t1 - 1e-6) || BEATS[BEATS.length - 1];
-  const r3 = x => Math.round(x * 1000) / 1000;
-  const ukeyAt = t => ukeys().find(k => Math.abs(k.t - t) < 0.5 / FPS);
-  const easeOf = c => c[5] ? 'cut' : c[6] === 'e' ? 'smooth' : (typeof c[6] === 'string' && c[6].startsWith('b:')) ? c[6] : 'lin';
-  /* v17.17: every cut starts its own camera line; keys can be multi-selected (Shift+click), eased with presets, copied and pasted between clips */
-  const bounds = () => pv.camBounds ? pv.camBounds() : [];
-  const segOf = t => { let s0 = 0, s1 = DUR; for (const b of bounds()) { if (b <= t + 1e-6) s0 = b; else { s1 = b; break; } } return [s0, Math.min(s1, DUR)]; };
-  let kMulti = new Set();                       // extra selected keys (times), with kSel
-  const selTimes = () => { const a = new Set(kMulti); if (kSel !== null) a.add(kSel); return [...a].sort((x, y) => x - y); };
-  const isSelT = t => selTimes().some(x => Math.abs(x - t) < 0.5 / FPS);
-  let camClip = null;                           // copied keys: [{ dt, s, x, y, ease }] from the start of their clip
-  const EASES = [['hold', 'Hold (jump to this key)', null], ['lin', 'Linear', [0, 0]], ['b:0.9,0.1', 'Sharp ease', [90, 90]], ['b:0.6,0.4', 'Easy ease', [60, 60]],
-    ['b:0.4,0.6', 'Soft ease', [40, 40]], ['b:0.15,0.85', 'Quick ease, steady middle', [15, 15]], ['b:0.7,1', 'Ease in (speeds up)', [70, 0]],
-    ['b:0,0.3', 'Ease out (slows down)', [0, 70]], ['b:0.8,0.8', 'Slow start, quick stop', [80, 20]], ['b:0.2,0.2', 'Quick start, slow stop', [20, 80]]];
-  const easeIcon = e => { if (e === 'hold') return '<svg viewBox="0 0 24 24"><path d="M12 4v15M5 19h14"/></svg>';
-    if (e === 'lin') return '<svg viewBox="0 0 24 24"><path d="M3 12h18"/></svg>';
-    const [a, b] = e.slice(2).split(',').map(Number), pts = []; let mx = 0; const sm = [];
-    for (let i = 0; i <= 24; i++) { const f = i / 24, d = 0.002, v = (bezEase(a, b, Math.min(1, f + d)) - bezEase(a, b, Math.max(0, f - d))) / (Math.min(1, f + d) - Math.max(0, f - d)); sm.push(v); mx = Math.max(mx, v); }
-    sm.forEach((v, i) => pts.push(`${(3 + i * 18 / 24).toFixed(1)},${(20 - Math.min(1, v / mx) * 15).toFixed(1)}`)); return `<svg viewBox="0 0 24 24"><polyline points="${pts.join(' ')}"/></svg>`; };
-  const ioOf = e => { if (typeof e !== 'string' || !e.startsWith('b:')) return e === 'smooth' ? [50, 50] : [0, 0]; const [a, b] = e.slice(2).split(',').map(Number); return [Math.round(a * 100), Math.round((1 - b) * 100)]; };
-  function own(t) { const b = beatOf(t); if (!b) return; if (ukeys().some(k => k.t >= b.t0 && k.t < b.t1)) return;
-    camsAll().filter(c => c[0] >= b.t0 - 1e-6 && c[0] < b.t1 - 1e-6).forEach(c => { const e = easeOf(c);
-      ukeys().push({ t: r3(c[0]), s: +(+c[1]).toFixed(3), x: +(+c[2]).toFixed(2), y: +(+(c[7] || 0)).toFixed(2), ...(e !== 'smooth' ? { ease: e } : {}) }); });
-    ukeys().sort((a, b2) => a.t - b2.t); }
-  let zTop = 2;
-  const yOf = s => { const H = camH(); return camX ? (H - 10) - (Math.min(zTop, Math.max(1, s)) - 1) / (zTop - 1) * (H - 24) : 20 - Math.min(18, (s - 1) * 60); };
-  function drawCam() { const L = lane('cam'); if (!L) return; L.classList.toggle('big', camX); const cams = camsAll(), H = camH(), user = ukeys();
-    if (!kdr) zTop = Math.max(2, Math.ceil(Math.max(1, ...cams.map(c => +c[1] || 1)) * 2 + .2) / 2);
-    const mine = t => user.some(k => Math.abs(k.t - t) < 0.5 / FPS);
-    const B = bounds(), lines = []; if (cams.length) { const W = Math.round(DUR * pps), edges = [0, ...B.map(b => b * pps), W];
-      for (let i = 0; i < edges.length - 1; i++) { let p = ''; const a = Math.round(edges[i]), z = Math.max(a, Math.round(edges[i + 1]) - 1);
-        for (let px = a; px <= z; px += 3) { const c = camAt(cams, px / pps, B); p += `${px},${yOf(+c[1]).toFixed(1)} `; } { const c = camAt(cams, z / pps, B); p += `${z},${yOf(+c[1]).toFixed(1)}`; } lines.push(p); } }
-    const grid = camX ? [1, (1 + zTop) / 2, zTop].map(z => `<i class="kfGrid" style="top:${yOf(z)}px"><b>${Math.round(z * 100)}%</b></i>`).join('') : '';
-    L.innerHTML = grid + B.map(b => `<i class="camCut" style="left:${b * pps}px"></i>`).join('') + (lines.length ? `<svg class="camLine" width="${DUR * pps}" height="${H}">${lines.map(p => `<polyline fill="none" points="${p}"/>`).join('')}</svg>` : '') +
-      cams.map(c => `<i class="kf${mine(c[0]) ? ' mine' : ''}${isSelT(c[0]) ? ' sel' : ''}" data-t="${c[0]}" style="left:${c[0] * pps}px;top:${yOf(+c[1]) - (camX ? 6 : 4.5)}px" title="${fmtS(c[0])} · zoom ${Math.round(c[1] * 100)}%${mine(c[0]) ? ' · yours' : ' · Claude'}"></i>`).join(''); }
-  const kfEd = box.querySelector('.kfEd');
-  function showKf() { if (kSel === null) { kfEd.hidden = true; kfEd.innerHTML = ''; return; }
-    const c = camsAll().find(x => Math.abs(x[0] - kSel) < 0.5 / FPS); if (!c) { kSel = null; kfEd.hidden = true; return; }
-    const isMine = !!ukeyAt(kSel), e = easeOf(c), b = beatOf(kSel), n = selTimes().length, [io, ii] = ioOf(e);
-    const f = (k, val, step, w) => `<label>${k === 't' ? 'Time' : k === 's' ? 'Zoom' : k.toUpperCase()} <input type="number" data-kf="${k}" value="${val}" step="${step}" style="width:${w}px">${k === 't' ? ' s' : '%'}</label>`;
-    kfEd.hidden = false;
-    kfEd.innerHTML = `<b class="${isMine ? 'mine' : ''}">◆ Key ${b ? b.id : ''}</b>${f('t', (+c[0]).toFixed(2), 0.03, 70)}${f('s', Math.round(c[1] * 100), 1, 62)}${f('x', (+c[2]).toFixed(1), 0.5, 62)}${f('y', (+(c[7] || 0)).toFixed(1), 0.5, 62)}
-      <span class="kfEase" title="How the camera gets to ${n > 1 ? 'these ' + n + ' keys' : 'this key'} (like Motion 4)">${EASES.map(([v, tip]) => `<button type="button" class="kfE${(v === 'hold' ? e === 'cut' : v === e) ? ' on' : ''}" data-ease="${v}" title="${tip}">${easeIcon(v)}</button>`).join('')}</span>
-      <label class="kfIO" title="Ease out of the key before (%)">Out <input type="range" min="0" max="100" value="${io}" data-io="o"><em>${io}</em></label><label class="kfIO" title="Ease into this key (%)">In <input type="range" min="0" max="100" value="${ii}" data-io="i"><em>${ii}</em></label>${n > 1 ? `<span class="kfWho">${n} keys selected</span>` : ''}
-      <span class="kfWho">${isMine ? 'Yours' : 'Claude’s'} · ${readOnly ? 'view only' : 'drag it on the Cam track, or type here'}</span><span class="tlGrow"></span>${readOnly ? '' : '<button type="button" class="tlBtn" data-kf="add" title="Add a key at the playhead">＋ Key here</button><button type="button" class="tlBtn" data-kf="del" title="Delete this key (Delete)">🗑 Delete key</button>'}<button type="button" class="tlBtn" data-kf="x" title="Close (Esc)">✕</button>`;
-    kfEd.querySelectorAll('input,select').forEach(x => { x.disabled = !!readOnly; }); }
-  function camChanged() { pv.render(now()); drawCam(); showKf(); onChange && onChange(); }
-  function setEase(v) { if (readOnly) return; const ts = selTimes(); if (!ts.length) return; ts.forEach(own);
-    ts.forEach(t => { const k = ukeyAt(t); if (!k) return; if (v === 'hold') k.ease = 'cut'; else if (v === 'smooth') delete k.ease; else k.ease = v; }); camChanged(); say(`Ease set on ${ts.length} key${ts.length > 1 ? 's' : ''} · Ctrl+Z to undo`); }
-  function setIO() { const o = +kfEd.querySelector('[data-io="o"]').value, i = +kfEd.querySelector('[data-io="i"]').value; setEase(`b:${(o / 100).toFixed(2)},${(1 - i / 100).toFixed(2)}`); }
-  function copyKeys() { let ts = selTimes(); const [s0, s1] = segOf(ts.length ? ts[0] : now()); const cams = camsAll();
-    if (!ts.length) ts = cams.filter(c => c[0] >= s0 - 1e-6 && c[0] < s1 - 1e-6).map(c => c[0]);
-    if (!ts.length) { say('No camera keys in this clip to copy'); return; }
-    camClip = ts.map(t => cams.find(c => Math.abs(c[0] - t) < 0.5 / FPS)).filter(Boolean).map(c => ({ dt: r3(c[0] - s0), s: +(+c[1]).toFixed(3), x: +(+c[2]).toFixed(2), y: +(+(c[7] || 0)).toFixed(2), ease: easeOf(c) }));
-    say(`Copied ${camClip.length} camera key${camClip.length > 1 ? 's' : ''} · go to another clip and press Ctrl+V`); }
-  function pasteKeys() { if (readOnly || !camClip || !camClip.length) return; const [s0, s1] = segOf(now());
-    BEATS.filter(b => b.t0 < s1 - 1e-6 && b.t1 > s0 + 1e-6).forEach(b => own(Math.max(b.t0, s0)));
-    R_().cams = ukeys().filter(k => k.t < s0 - 1e-6 || k.t >= s1 - 1e-6);
-    const added = []; camClip.forEach(c => { const t = r3(Math.min(s1 - 1 / FPS, Math.round((s0 + c.dt) * FPS) / FPS)); if (added.some(a => Math.abs(a.t - t) < 0.5 / FPS)) return;
-      const k = { t, s: c.s, x: c.x, y: c.y }; if (c.ease !== 'smooth') k.ease = c.ease; added.push(k); });
-    ukeys().push(...added); ukeys().sort((a, b2) => a.t - b2.t); kMulti = new Set(added.map(k => k.t)); kSel = added.length ? added[0].t : null; camChanged();
-    say(`Pasted ${added.length} camera key${added.length > 1 ? 's' : ''} into this clip · Ctrl+Z to undo`); }
-  function editKey(field, val) { if (readOnly || kSel === null) return; own(kSel); const k = ukeyAt(kSel); if (!k) return;
-    if (field === 't') { const b = beatOf(k.t); let t = Math.round(+val * FPS) / FPS; if (!Number.isFinite(t)) return; t = Math.max(b.t0, Math.min(Math.min(b.t1, DUR) - 1 / FPS, t));
-      R_().cams = ukeys().filter(x => x === k || Math.abs(x.t - t) >= 0.5 / FPS); k.t = r3(t); ukeys().sort((a, b2) => a.t - b2.t); kSel = k.t; seek(k.t); }
-    else if (field === 's') { const z = +val / 100; if (Number.isFinite(z)) k.s = +Math.max(1, Math.min(4, z)).toFixed(3); }
-    else if (field === 'x' || field === 'y') { const n = +val; if (Number.isFinite(n)) k[field] = +n.toFixed(2); }
-    else if (field === 'ease') { if (val === 'smooth') delete k.ease; else k.ease = val; }
-    camChanged(); }
-  function addKey(t) { if (readOnly) return; t = Math.max(0, Math.min(DUR - 1 / FPS, Math.round(t * FPS) / FPS)); own(t); let k = ukeyAt(t);
-    if (!k) { const c = camAt(camsAll(), t); k = { t: r3(t), s: +(+c[1]).toFixed(3), x: +(+c[2]).toFixed(2), y: +(+(c[7] || 0)).toFixed(2) }; ukeys().push(k); ukeys().sort((a, b2) => a.t - b2.t); }
-    kSel = k.t; seek(k.t); camChanged(); say('Key added · drag it, or type the zoom / position'); }
-  function delKey() { if (readOnly || kSel === null) return; const ts = selTimes(); ts.forEach(own); R_().cams = ukeys().filter(x => !ts.some(t => Math.abs(x.t - t) < 0.5 / FPS)); kSel = null; kMulti = new Set(); camChanged(); say(`${ts.length > 1 ? ts.length + ' keys' : 'Key'} deleted · Ctrl+Z to undo`); }
-  kfEd.addEventListener('change', ev => { const f = ev.target.dataset.kf; if (f) editKey(f, ev.target.value); else if (ev.target.dataset.io) setIO(); });
-  kfEd.addEventListener('input', ev => { if (ev.target.dataset.io) { const em = ev.target.parentElement.querySelector('em'); if (em) em.textContent = ev.target.value; } });
-  kfEd.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter' && ev.target.dataset.kf) { editKey(ev.target.dataset.kf, ev.target.value); } else if (ev.key === 'Escape') { kSel = null; kMulti = new Set(); drawCam(); showKf(); } });
-  kfEd.addEventListener('click', ev => { const eb = ev.target.closest('[data-ease]'); if (eb) { setEase(eb.dataset.ease); return; } const a = ev.target.dataset.kf; if (a === 'del') delKey(); else if (a === 'add') addKey(now()); else if (a === 'x') { kSel = null; kMulti = new Set(); drawCam(); showKf(); } });
-  inner.addEventListener('pointerdown', ev => { const el = ev.target.closest('.trC .kf'); if (!el) return; ev.preventDefault(); ev.stopPropagation();
-    const t0 = +el.dataset.t; if (sels.size || msel) { sels = new Set(); sel = null; msel = null; paintSel(); drawMine(); onSelect && onSelect([], null); }
-    if (ev.shiftKey) { if (kSel !== null) kMulti.add(kSel); const hit = [...kMulti].find(x => Math.abs(x - t0) < 0.5 / FPS);
-      if (hit !== undefined) { kMulti.delete(hit); if (kSel !== null && Math.abs(kSel - t0) < 0.5 / FPS) kSel = kMulti.size ? [...kMulti][0] : null; } else { kMulti.add(t0); kSel = t0; }
-      drawCam(); showKf(); return; }
-    kMulti = new Set(); kSel = t0; seek(t0); drawCam(); showKf();
-    if (readOnly) return; const c = camsAll().find(x => Math.abs(x[0] - t0) < 0.5 / FPS);
-    kdr = { t0, s0: c ? +c[1] : 1, x0: ev.clientX, y0: ev.clientY, moved: false, k: null }; inner.setPointerCapture(ev.pointerId); });
-  inner.addEventListener('pointermove', ev => { if (!kdr) return; const dx = ev.clientX - kdr.x0, dy = ev.clientY - kdr.y0;
-    if (!kdr.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
-    if (!kdr.moved) { kdr.moved = true; own(kdr.t0); kdr.k = ukeyAt(kdr.t0); if (!kdr.k) { kdr = null; return; } kdr.b = beatOf(kdr.k.t); }
-    const k = kdr.k, lockY = ev.shiftKey && Math.abs(dx) > Math.abs(dy), lockX = ev.shiftKey && !lockY;
-    if (!lockX) { const t = Math.max(kdr.b.t0, Math.min(Math.min(kdr.b.t1, DUR) - 1 / FPS, Math.round((kdr.t0 + dx / pps) * FPS) / FPS)); k.t = r3(t); }
-    if (camX && !lockY) k.s = +Math.max(1, Math.min(4, kdr.s0 - dy / (camH() - 24) * (zTop - 1))).toFixed(3);
-    kSel = k.t; pv.seek(k.t); movePH(); pv.render(k.t); drawCam(); showKf(); });
-  inner.addEventListener('pointerup', () => { if (!kdr) return; const d = kdr; kdr = null;
-    if (d.moved && d.k) { R_().cams = ukeys().filter(x => x === d.k || Math.abs(x.t - d.k.t) >= 0.5 / FPS); ukeys().sort((a, b2) => a.t - b2.t); kSel = d.k.t; camChanged(); say('Key moved · Ctrl+Z to undo'); } });
-  inner.addEventListener('dblclick', ev => { if (readOnly || !ev.target.closest('.trC') || ev.target.closest('.kf')) return; addKey(tAt(ev.clientX)); });
-  inner.addEventListener('pointerdown', ev => { if (!camX || ev.target.closest('.kf') || !ev.target.closest('.trC')) return; seek(tAt(ev.clientX)); if (kSel !== null) { kSel = null; kMulti = new Set(); drawCam(); showKf(); } });
+  zoom = zoomTrack({ box, inner, pv, DUR, BEATS, esc, readOnly, words: W, lane: () => lane('cam'), pps: () => pps, now, seek, tAt, say, reviewOf: R_, snapT: (t, noPH) => snapT(t, null, noPH), onChange: () => onChange && onChange(),
+    onPick: txt => { if (txt && (sels.size || msel)) { sels = new Set(); sel = null; msel = null; paintSel(); drawMine(); onSelect && onSelect([], null); } showSel(); if (txt) say(txt); } });   // the text goes to the top bar: in the toolbar it wraps and pushes the tracks down between two clicks
 
   /* ---------- markers (M): a comment for Claude at an exact time; Claude removes it when it's done ---------- */
   const marks = () => (R_().marks ||= []);
@@ -663,12 +565,12 @@ export function createTimeline(box, project, pv, opts = {}) {
   const onCtxKey = ev => { if (ev.key !== 'Escape') return; if (!ctxM.hidden) { ev.stopPropagation(); closeCtx(); } else if (bsel.size) { bsel = new Set(); paintBsel(); } }; document.addEventListener('keydown', onCtxKey, true);
 
   /* re-read your timeline edits after an undo */
-  function sync() { if (mkOpen && !marks().some(x => x.id === mkOpen)) closeMark(); clips.forEach(c => { const s = project.timeline[c.k]; c.st = s ? { in: +s.in, out: +s.out, off: +(s.off || 0) } : { in: c.o.in, out: c.o.out, off: 0 }; apply(c); }); pv.refresh(); draw(); showSel(); showKf(); }
+  function sync() { if (mkOpen && !marks().some(x => x.id === mkOpen)) closeMark(); clips.forEach(c => { const s = project.timeline[c.k]; c.st = s ? { in: +s.in, out: +s.out, off: +(s.off || 0) } : { in: c.o.in, out: c.o.out, off: 0 }; apply(c); }); pv.refresh(); draw(); showSel(); }
   const ro = new ResizeObserver(() => { setZoom(+zoomIn.value); paintBars(); }); ro.observe(scroll);
   setZoom(0); paintBars(); pv.refresh();
   return { view: () => ({ z: +zoomIn.value, x: scroll.scrollLeft, y: bodyEl.scrollTop, ya: VB.a.el.scrollTop }), setView(w) { zoomIn.value = w.z; setZoom(w.z); scroll.scrollLeft = w.x; bodyEl.scrollTop = w.y; VB.a.el.scrollTop = w.ya || 0; paintBars(); },
     seek, togglePlay, changesText, vcutText, sync, redraw: () => draw(), now, isLocked, deleteSel, addMark,
-    markSel: keys => { sels = new Set(clips.filter(c => keys.includes(c.k))); sel = sels.size ? [...sels].pop() : null; if (sel) msel = null; paintSel(); },
+    markSel: keys => { sels = new Set(clips.filter(c => keys.includes(c.k))); sel = sels.size ? [...sels].pop() : null; if (sel) msel = null; paintSel(); }, camKey: t => zoom.camKey(t), zoomAt: t => zoom.at(t), openZoom: id => zoom.open(id), zoomLayers: () => zoom.layers(),
     selectKey: k => { const c = clips.find(x => x.k === k); if (c) { select(c); const el = inner.querySelector(`.clip[data-k="${CSS.escape(k)}"]`); if (el) { const x = el.offsetLeft; if (x < scroll.scrollLeft || x > scroll.scrollLeft + scroll.clientWidth - 40) scroll.scrollLeft = x - 60; el.scrollIntoView({ block: 'nearest' }); } } },
-    selectMedia: id => { msel = id; if (id) { sels = new Set(); sel = null; paintSel(); } drawMine(); showSel(); }, destroy() { alive = false; closeMark(); closeCtx(); document.removeEventListener('pointerdown', onDocDown2); document.removeEventListener('pointerdown', onDocDown3, true); document.removeEventListener('keydown', onCtxKey, true); document.removeEventListener('keydown', onKey); ro.disconnect(); gEl.remove(); document.removeEventListener('pointerdown', onDocDown); } };
+    selectMedia: id => { msel = id; if (id) { sels = new Set(); sel = null; paintSel(); } drawMine(); showSel(); }, destroy() { alive = false; zoom.destroy(); closeMark(); closeCtx(); document.removeEventListener('pointerdown', onDocDown2); document.removeEventListener('pointerdown', onDocDown3, true); document.removeEventListener('keydown', onCtxKey, true); document.removeEventListener('keydown', onKey); ro.disconnect(); gEl.remove(); document.removeEventListener('pointerdown', onDocDown); } };
 }

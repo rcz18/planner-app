@@ -5,7 +5,7 @@
 'use strict';
 const http = require('http'), fs = require('fs'), fsp = fs.promises, path = require('path'), os = require('os'), { spawn, spawnSync } = require('child_process');
 
-const VERSION = '1.8.0';   /* 1.8.0: /stocksearch, more stock clips for a B-roll clip; 1.7.0: Export "Local": no Claude at all, any hook or part */
+const VERSION = '1.8.1';   /* 1.8.0: /stocksearch, more stock clips for a B-roll clip; 1.7.0: Export "Local": no Claude at all, any hook or part */
 const DIR = __dirname;
 const CFG_FILE = path.join(DIR, 'config.json');
 let cfg = {}; try { cfg = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8').replace(/^\uFEFF/, '')); } catch (e) {}
@@ -175,7 +175,7 @@ function next() {
   Object.assign(j, { state: 'running', step: 'Starting Claude Code…', pct: 3, started: new Date().toISOString() });
   log('job', j.id, j.command, j.file, (j.model || model || 'default model') + (j.effort ? ' · effort ' + j.effort : ''));
   const isCmd = /\.(cmd|bat)$/i.test(claude);
-  try { child = spawn(claude, args, { cwd, windowsHide: true, shell: isCmd, env: { ...process.env, PLANNER_FILE: j.file } }); }
+  try { child = spawn(claude, args, { cwd, windowsHide: true, shell: isCmd, env: { ...process.env, PLANNER_FILE: j.file, PONYTAIL_DEFAULT_MODE: 'off' } }); }   // the Ponytail plugin ("smallest version that works") is for coding, not for graphics
   catch (e) { j.state = 'error'; j.step = 'Could not start Claude Code: ' + e.message; finish(j); return; }
   child.stdin.end(prompt);
   const out = fs.createWriteStream(logFile);

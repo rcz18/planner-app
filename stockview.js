@@ -1,7 +1,7 @@
 /* v17.28: double-click a 🎞 stock clip on the timeline to open it, like opening a nest in Premiere. The whole source clip is on a
    filmstrip; the bright window is the part the plan shows. Drag the window (the clip's place and length on the timeline stay the same),
    then "Use this part". Nothing changes until then. */
-import { brollNow, loadClip } from './engine.js?v=17.33';
+import { brollNow, loadClip } from './engine.js?v=17.34';
 const FPS = 30, esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const tc = t => { const f = Math.round(Math.max(0, t) * FPS); return `${Math.floor(f / FPS / 60)}:${String(Math.floor(f / FPS) % 60).padStart(2, '0')}:${String(f % FPS).padStart(2, '0')}`; };
 

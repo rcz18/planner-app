@@ -3,7 +3,7 @@
    nothing is copied into it, nothing is rendered, Claude is never asked. Only the part on screen (and the next one, made
    ready ahead of time) is in the page, so it plays as light as one P tab. Parts that use the same video file share one
    <video>: it plays straight through their joins, with no seek and no gap in the sound. */
-import { createPreview } from './engine.js?v=17.33';
+import { createPreview } from './engine.js?v=17.34';
 
 const idle = window.requestIdleCallback ? f => requestIdleCallback(f, { timeout: 1500 }) : f => setTimeout(f, 200);
 const tc = (t, fps) => { const F = Math.round(fps), f = Math.round(Math.max(0, t) * fps), s = Math.floor(f / F); return [Math.floor(s / 60), s % 60, f % F].map(n => String(n).padStart(2, '0')).join(':'); };

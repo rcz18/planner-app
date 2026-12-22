@@ -108,14 +108,11 @@ dialog::backdrop{background:rgba(0,0,0,.6)}.dlgBtns{display:flex;justify-content
 .clip.cV span{background:rgba(20,25,45,.7);border-radius:3px;margin-left:4px;padding:2px 6px;font-size:10px}
 .clip.cV .cut{position:absolute;top:0;bottom:0;width:2px;background:#ffe08a}
 .clip.cA{background:#1f5134;border:1px solid #3d8f5e}
-.trC .kf{position:absolute;top:6px;width:9px;height:9px;background:var(--orange2);transform:translateX(-4.5px) rotate(45deg);border:1px solid #1d1d21;z-index:2}
-.trC .camLine{position:absolute;left:0;top:0;pointer-events:none}.trC .camLine polyline{stroke:var(--orange2);stroke-opacity:.45;stroke-width:1.5}
 .tlPH{position:absolute;top:0;bottom:0;width:0;z-index:5;pointer-events:none}
 .tlPH::before{content:"";position:absolute;top:0;bottom:0;left:-1px;width:2px;background:#ff3b3b}
 .tlPH i{position:absolute;top:0;left:-7px;border-left:7px solid transparent;border-right:7px solid transparent;border-top:10px solid #ff3b3b}
 @media (max-width:1000px){.side{width:300px}}
 
-.trC .kf.mine{background:#4ade80}
 /* tools */
 .monHead .tools{margin-left:auto;display:flex;gap:4px}
 .tool{background:var(--panel2);border:1px solid #3a3a43;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer}
@@ -367,20 +364,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}.dlgBtns{display:flex;justify-content
 .thd .tCamX,.thd .tA1M{position:absolute;right:22px;top:50%;transform:translateY(-50%);background:#2b2b33;border:1px solid #3a3a43;border-radius:5px;color:#ddd;font:600 10px/1 Roboto,sans-serif;padding:3px 5px;cursor:pointer}
 .thd .tA1M{right:6px;font-size:11px;padding:2px 4px}
 .thd .tCamX:hover,.thd .tA1M:hover{border-color:var(--orange)}.thd .tCamX.on{background:var(--orange);border-color:var(--orange);color:#111}.thd .tA1M.on{background:#4a1d1d;border-color:#b54545}
-.thd.trC{justify-content:flex-start;padding-top:4px}.thd.trC .tCamX{top:11px;right:6px}
+.thd.trC .tCamX{right:6px;font-size:12px;padding:3px 6px}
 .trC{overflow:hidden}
-.trC .kf{position:absolute;width:9px;height:9px;background:var(--orange2);transform:translateX(-4.5px) rotate(45deg);border:1px solid #1d1d21;z-index:2;cursor:grab}
-.trC .kf.mine{background:#4ade80}.trC .kf.sel{outline:2px solid #fff;outline-offset:1px;z-index:3}
-.trC .kf:hover{filter:brightness(1.25)}
-.tlLane.trC.big .kf{width:12px;height:12px;transform:translateX(-6px) rotate(45deg)}
-.trC .kfGrid{position:absolute;left:0;right:0;height:0;border-top:1px dashed rgba(255,255,255,.08);pointer-events:none}
-.trC .kfGrid b{position:absolute;top:-11px;left:4px;font:500 9px/1 "Roboto Mono",monospace;color:#77777f}
-.kfEd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:5px 10px;background:#24211d;border-bottom:1px solid #4a3a28;font-size:12px}
-.kfEd[hidden]{display:none}
-.kfEd b{color:var(--orange2);font-size:12px}.kfEd b.mine{color:#4ade80}
-.kfEd label{display:flex;align-items:center;gap:4px;color:#cfcfd8}
-.kfEd input,.kfEd select{background:#15151a;border:1px solid #3a3a43;border-radius:5px;color:var(--text);padding:3px 5px;font:12px "Roboto Mono",monospace}
-.kfEd .kfWho{color:var(--dim);font-size:11px}
 .clip.off{opacity:.45;filter:grayscale(.9);background-image:repeating-linear-gradient(135deg,transparent 0 6px,rgba(0,0,0,.25) 6px 12px)!important}
 .tlBtn.tlMark{color:#7ee2a0;border-color:#2f6b45}
 .tlRuler .mk{position:absolute;top:2px;z-index:6;transform:translateX(-7px);min-width:14px;height:15px;padding:0 3px;box-sizing:border-box;background:#1f6b45;color:#d9ffe9;font:700 9.5px/15px Roboto,sans-serif;text-align:center;border-radius:3px 3px 0 0;clip-path:polygon(0 0,100% 0,100% 70%,50% 100%,0 70%);cursor:pointer}
@@ -485,7 +470,6 @@ html{--sar:1.7778}
 .tlCtx .dot.brd{width:64px;height:36px;border-radius:4px;background:linear-gradient(#4f6fd8,#3651b0)}
 /* v17.17: camera line breaks at every cut; Motion-style ease presets */
 .trC .camCut{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed rgba(255,255,255,.28);pointer-events:none;z-index:1}
-.kfEase{display:inline-flex;gap:3px;padding:2px;background:#15151a;border:1px solid #3a3a43;border-radius:7px}
 .kfE{width:26px;height:24px;padding:2px;border:1px solid #2c2c33;border-radius:5px;background:#202026;cursor:pointer;display:grid;place-items:center}
 .kfE svg{width:20px;height:20px;fill:none;stroke:#4aa3ff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .kfE:hover{background:#2a2a32}.kfE.on{border-color:#4aa3ff;background:#1b2a3a}
@@ -505,3 +489,26 @@ html{--sar:1.7778}
 .svPH{position:absolute;top:-6px;bottom:-6px;width:2px;background:#fff;pointer-events:none}
 .svTimes{display:flex;align-items:center;gap:12px;padding:9px 14px 0;font:500 12px "Roboto Mono",monospace;color:var(--dim)}.svTimes .svIn{color:var(--orange2);white-space:nowrap}.svTimes .svAll{white-space:nowrap}.svHint{flex:1;text-align:center;font:400 12px Roboto}
 .svBox footer{display:flex;gap:8px;padding:12px 14px 14px}.svBox footer .btn:disabled{opacity:.4;cursor:default}
+
+/* v17.34: zoom adjustment layers (zoom.js), in Renz's own Premiere label colors */
+.clip.cZ{--z:#e6c23c;background:color-mix(in srgb,var(--z) 38%,#1d1d21);border:1px solid var(--z);color:#fff;cursor:grab}
+.cZ.zT{--z:#a673e8}.cZ.zI{--z:#f0963c}.cZ.zO{--z:#4cc26a}.cZ.zP{--z:#4aa3ff}
+.clip.cZ svg{position:absolute;left:0;bottom:0;pointer-events:none}.clip.cZ polygon{fill:var(--z);fill-opacity:.28}.clip.cZ polyline{fill:none;stroke:var(--z);stroke-width:1.5}
+.clip.cZ span{padding:0 9px;text-shadow:0 1px 2px #000,0 0 3px #000}.clip.cZ span b{font:italic 700 10px/1 Georgia,serif;color:var(--z)}
+.clip.cZ .zk{position:absolute;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;transform:rotate(45deg);background:#fff;border:1px solid #1d1d21;pointer-events:none}
+.tlBody{position:relative}
+.zEd{position:absolute;inset:0;z-index:30;display:grid;grid-template-columns:210px minmax(200px,1fr) 250px;background:#1b1b20;font-size:12px;overflow:hidden}
+.zEd>div{min-width:0;min-height:0;padding:8px 10px;overflow:auto}.zL,.zM{border-right:1px solid var(--line)}
+.zH{display:flex;align-items:center;gap:8px;margin-bottom:6px}.zH .zN{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#e6c23c}.zN.zT{color:#a673e8}.zN.zI{color:#f0963c}.zN.zO{color:#4cc26a}.zN.zP{color:#4aa3ff;display:block;padding:0}
+.zP{display:grid;grid-template-columns:1fr 74px 14px;align-items:center;gap:6px;padding:2px 0}.zP button{all:unset;cursor:pointer;color:#cfcfd8;padding:3px 6px;border-radius:5px}.zP button:focus-visible{outline:2px solid var(--orange)}.zP>span{padding:3px 6px;color:var(--dim)}
+.zP button:hover{background:#2a2a32}.zP.on button{background:#3b3220;color:var(--orange2)}.zP i{font-style:normal;color:var(--dim)}
+.zP input{width:100%;background:#121215;border:1px solid #3a3a43;border-radius:5px;color:var(--text);padding:3px 5px;font:12px "Roboto Mono",monospace}
+.zEd .zM{display:flex;flex-direction:column;gap:6px;overflow:hidden}.zK{display:flex;align-items:center;gap:5px;flex-wrap:wrap;flex:none}.zW{color:var(--dim);margin-left:4px}
+.zG{flex:1;min-height:90px;position:relative;background:#121215;border:1px solid #2c2c33;border-radius:6px;overflow:hidden;cursor:crosshair;touch-action:none}.zG svg{position:absolute;inset:0;display:block}
+.zG .rng{fill:#e6c23c;fill-opacity:.08;stroke:#e6c23c;stroke-opacity:.35}.zG .gl{stroke:#fff;stroke-opacity:.08}.zG .off{stroke:#8a8a94;stroke-opacity:.5;stroke-dasharray:4 4}.zG .cv{fill:none;stroke:#e6c23c;stroke-width:2}
+.zG text{font:9.5px "Roboto Mono",monospace;fill:#8a8a94;pointer-events:none}.zG .ax{text-anchor:end}.zG .w{font:10px Roboto,sans-serif;fill:#cfcfd8}
+.zG .k{fill:#fff;stroke:#1d1d21;stroke-width:1.5;cursor:grab}.zG .k:hover{fill:var(--orange2)}.zG .k.on{fill:var(--orange);stroke:#fff}.zG .ph{stroke:#ff5a3c;stroke-width:1.5;pointer-events:none}
+.zR>b{color:#e6e6ec}.zS{color:var(--dim);margin-left:8px}.zE{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:6px 0}.zE .kfE{width:100%}
+.zC{display:flex;gap:8px;align-items:center}.zB{width:120px;flex:none;touch-action:none}.zB rect{fill:#121215;stroke:#2c2c33}.zB polyline{fill:none;stroke:#4aa3ff;stroke-width:2}.zB line{stroke:#ffb070;stroke-width:1.5}.zB circle{fill:#ffb070;stroke:#1d1d21;cursor:ew-resize}
+.zC .kfIO{display:flex;align-items:center;gap:4px;color:#cfcfd8;margin:5px 0}.zC .kfIO input[type=range]{width:58px}.zR.none .zE,.zR.none .zC{opacity:.35;pointer-events:none}.zF{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+@media(max-width:900px){.zEd{grid-template-columns:180px minmax(140px,1fr) 215px}.zB{width:90px}}

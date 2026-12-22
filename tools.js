@@ -1,5 +1,6 @@
 /* Preview tools: Move / Resize, Zoom / Pan (your camera keys), Draw (+ comment), Dictate. */
-import { camAt, frameWH } from './engine.js?v=17.33';
+import { easeText } from './zoom.js?v=17.34';
+import { frameWH } from './engine.js?v=17.34';
 const FPS = 30;
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -164,12 +165,10 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
     if (mode === 'move' && sel) { ev.preventDefault(); setScale(scaleOf(sel) * (ev.deltaY < 0 ? 1.05 : 1 / 1.05)); changed(); }
     else if (mode === 'cam' || !mode) { ev.preventDefault(); v.pause(); const k = camKey(); k.s = +Math.max(1, Math.min(4, k.s * (ev.deltaY < 0 ? 1.04 : 1 / 1.04))).toFixed(3); pv.render(pv.time()); paintHint(); changed(); tl.redraw(); }
   }, { passive: false, signal: AC.signal });
-  /* ---------- Zoom / Pan: one key per frame time ---------- */
+  /* ---------- Zoom / Pan: changes the zoom layer at the playhead ---------- */
   let cdrag = null;
   const tNow = () => Math.round(pv.time() * FPS) / FPS;
-  function camKey() { const t = tNow(); let k = R.cams.find(x => Math.abs(x.t - t) < 0.5 / FPS);
-    if (!k) { const c = camAt(pv.camsNow(), t); k = { t, s: +(+c[1]).toFixed(3), x: +(+c[2]).toFixed(2), y: +(+(c[7] || 0)).toFixed(2) }; R.cams.push(k); R.cams.sort((a, b) => a.t - b.t); }
-    return k; }
+  const camKey = () => tl.camKey(tNow());   // v17.34: the key of the zoom layer under the playhead (or a new layer)
   const beatAt = t => P.beats.find(b => t >= b.t0 && t < b.t1) || P.beats[P.beats.length - 1];
 
   /* ---------- hint line ---------- */
@@ -190,8 +189,8 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
         hint.innerHTML = `<b>${esc(label(sel))}</b> ${m.t0.toFixed(2)}–${m.t1.toFixed(2)} s ${fieldsHTML}${alnHTML}<input type="text" class="mnote" data-h="mnote" placeholder="What should Claude do with it?" value="${esc(m.note || '')}"> <button type="button" data-h="mdel">Delete</button>`; }
       else hint.innerHTML = `<b>${esc(label(sel))}</b> · drag to move · corners resize · arrows nudge ${fieldsHTML}${alnHTML}${anyMoved ? '<button type="button" data-h="mreset">Reset</button>' : ''}`;
       paintFields(); }
-    else if (mode === 'cam' || (!mode && R.cams.some(x => Math.abs(x.t - tNow()) < 0.5 / FPS))) { hint._sel = null; const t = tNow(), k = R.cams.find(x => Math.abs(x.t - t) < 0.5 / FPS), b = beatAt(t), n = R.cams.filter(x => x.t >= b.t0 && x.t < b.t1).length;
-      hint.innerHTML = `Camera at ${t.toFixed(2)} s: scroll to zoom · drag to pan${k ? ` · zoom ${Math.round(k.s * 100)}% <button type="button" data-h="cdel">Remove this key</button>` : ''}${n ? ` · ${n} key${n > 1 ? 's' : ''} in ${b.id} (yours replace Claude’s camera there) <button type="button" data-h="cclear">Clear ${b.id}</button>` : ''}`; }
+    else if (mode === 'cam' || (!mode && tl.zoomAt(tNow()))) { hint._sel = null; const t = tNow(), z = tl.zoomAt(t);
+      hint.innerHTML = z ? `<b>${esc(z.name)}</b> layer at ${t.toFixed(2)} s · zoom ${Math.round(z.zoom * 100)}% · scroll to zoom · drag to pan <button type="button" data-h="zopen">◆ Keyframes</button>` : `Camera at ${t.toFixed(2)} s: scroll to zoom · drag to pan (makes a zoom layer)`; }
     else if (mode === 'draw') { hint._sel = null; hint.textContent = 'Draw on the frame, write what you want, then Save.'; }
     else { hint._sel = null; hint.textContent = 'On the preview: scroll = zoom in / out · drag = move the screen (pan) · click = play / pause'; }
   }
@@ -211,12 +210,11 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
     if (a === 'cx' || a === 'cy' || a === 'cc') { centerSel(a !== 'cy', a !== 'cx'); return; }
     if (a === 'mdel' && group.length) { const ks = group.slice(); pick(null); if (onDelete) { onDelete(ks.length > 1 ? ks : ks[0]); return; } return; }
     if (a === 'mreset') { group.forEach(k => { if (!isM(k)) delete R.moves[k]; }); pv.applyMoves(); placeBox(); hint._sel = null; }
-    if (a === 'cdel') { const t = tNow(); R.cams = R.cams.filter(x => Math.abs(x.t - t) >= 0.5 / FPS); P.review.cams = R.cams; }
-    if (a === 'cclear') { const b = beatAt(tNow()); R.cams = R.cams.filter(x => !(x.t >= b.t0 && x.t < b.t1)); P.review.cams = R.cams; }
+    if (a === 'zopen') { const z = tl.zoomAt(tNow()); if (z) tl.openZoom(z.id); return; }
     pv.render(pv.time()); tl.redraw(); paintHint(); changed(); };
   hint.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.h === 'mnote' && isM(sel)) { mEntry(sel).note = e.target.value; } }, OFF);
   hint.addEventListener('focusout', e => { if (e.target.dataset && e.target.dataset.h === 'mnote') changed(); }, OFF);
-  v.addEventListener('seeked', () => { if (mode) paintHint(); placeBox(); }, OFF);
+  v.addEventListener('seeked', () => { if (mode || v.paused) paintHint(); placeBox(); }, OFF);
   window.addEventListener('resize', placeBox, OFF);
 
   /* ---------- Draw ---------- */
@@ -266,7 +264,7 @@ export function attachTools({ P, pv, tl, host, bar, hint, onChange, onAddMedia, 
   const text = bid => { let s = ''; const mv = Object.keys(R.moves).filter(k => k.startsWith(bid + ':') && !isGuide(k));
     if (mv.length) s += ' · moved (apply exactly, cqw of frame width): ' + mv.map(k => { const m = R.moves[k]; return `el#${k.split(':')[1]} “${label(k)}” x${m.x >= 0 ? '+' : ''}${m.x} y${m.y >= 0 ? '+' : ''}${m.y}${Math.abs(m.s - 1) > .001 ? ' size ' + Math.round(m.s * 100) + '%' : ''}`; }).join('; ');
     const b = P.beats.find(x => x.id === bid), ks = b ? R.cams.filter(k => k.t >= b.t0 && k.t < b.t1) : [];
-    if (ks.length) s += ' · my zoom/pan (use exactly, replaces your camera in this beat, keep it smooth): ' + ks.map(k => `${k.t.toFixed(2)} s zoom ${Math.round(k.s * 100)}% x ${k.x}% y ${k.y || 0}%${k.ease === 'cut' ? ' (cut / jump to it)' : k.ease === 'lin' ? ' (linear into it)' : ''}`).join('; ');
+    if (ks.length) s += ' · my zoom/pan (use exactly, replaces your camera in this beat, keep it smooth): ' + ks.map(k => `${k.t.toFixed(2)} s zoom ${Math.round(k.s * 100)}% x ${k.x}% y ${k.y || 0}%${easeText(k.ease) ? ` (${easeText(k.ease)})` : ''}`).join('; ');
     R.drawings.filter(d => d.beat === bid).forEach(d => { s += ` · drawing at 0:${d.t.toFixed(1)}${d.note ? ': ' + d.note : ''} (sketch in project file)`; });
     return s; };
   renderMedia();

@@ -1,12 +1,13 @@
-import { createPreview, frameAR, joinGroups } from './engine.js?v=17.33';
-import { createTimeline, fmtTC } from './timeline.js?v=17.33';
-import { createFull } from './full.js?v=17.33';
-import { attachTools, wireMic } from './tools.js?v=17.33';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.33';
-import { wireRefs, refsText } from './refs.js?v=17.33';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.33';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.33';
-import { openProgress, sound, kindName } from './progress.js?v=17.33';
+import { createPreview, frameAR, joinGroups } from './engine.js?v=17.34';
+import { createTimeline, fmtTC } from './timeline.js?v=17.34';
+import { easeText } from './zoom.js?v=17.34';
+import { createFull } from './full.js?v=17.34';
+import { attachTools, wireMic } from './tools.js?v=17.34';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.34';
+import { wireRefs, refsText } from './refs.js?v=17.34';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.34';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.34';
+import { openProgress, sound, kindName } from './progress.js?v=17.34';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -451,7 +452,7 @@ function paintHelper() {
     : 'Requests are copied for the Claude chat. Click to copy the setup command that lets Claude Code on this computer do them.';
 }
 /* Revise: which Claude does it. Claude Code on this computer runs with this model and effort (Planner Helper 1.3+); remembered on this computer */
-const CC_MODELS = { 'claude-opus-5-5': 'Opus 5.5', 'claude-fable-5-2': 'Fable 5.2', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5' };
+const CC_MODELS = { 'claude-opus-5-6': 'Opus 5.6', 'claude-opus-5-5': 'Opus 5.5', 'claude-fable-5-2': 'Fable 5.2', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5' };
 const CC_EFFORTS = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra', max: 'Max' };
 const CC_MIN = '1.4.0';
 const ccGet = (k, list, def) => { let v = null; try { v = localStorage.getItem(k); } catch (e) {} return v && list[v] ? v : def; };
@@ -1199,7 +1200,7 @@ function seqText(s) {
     if (r.picks[b.id]) bits.push(r.picks[b.id]); if ((r.notes[b.id] || '').trim()) bits.push('note: ' + r.notes[b.id].trim());
     const mv = Object.entries(r.moves || {}).filter(([k]) => k.startsWith(b.id + ':') && !/\bguide\b/.test((b.els[+k.split(':')[1]] || {}).cls || '')); if (mv.length) bits.push('moved (apply exactly, cqw of frame width): ' + mv.map(([k, m]) => `el#${k.split(':')[1]} x${m.x >= 0 ? '+' : ''}${m.x} y${m.y >= 0 ? '+' : ''}${m.y}${Math.abs((m.s || 1) - 1) > .001 ? ' size ' + Math.round(m.s * 100) + '%' : ''}`).join('; '));
     const tm = Object.entries(s.timeline || {}).filter(([k]) => k.startsWith(b.id + ':')); if (tm.length) bits.push('timeline (apply exactly): ' + tm.map(([k, v]) => `el#${k.split(':')[1]} in ${(+v.in).toFixed(2)} s, out ${(+v.out).toFixed(2)} s${Math.abs(v.off || 0) > .004 ? ' (whole clip moved)' : ''}`).join('; '));
-    const ks = (r.cams || []).filter(k => k.t >= b.t0 && k.t < b.t1); if (ks.length) bits.push('my zoom/pan (use exactly): ' + ks.map(k => `${k.t.toFixed(2)} s zoom ${Math.round(k.s * 100)}% x ${k.x}% y ${k.y || 0}%${k.ease === 'cut' ? ' (cut / jump to it)' : k.ease === 'lin' ? ' (linear into it)' : ''}`).join('; '));
+    const ks = (r.cams || []).filter(k => k.t >= b.t0 && k.t < b.t1); if (ks.length) bits.push('my zoom/pan (use exactly): ' + ks.map(k => `${k.t.toFixed(2)} s zoom ${Math.round(k.s * 100)}% x ${k.x}% y ${k.y || 0}%${easeText(k.ease) ? ` (${easeText(k.ease)})` : ''}`).join('; '));
     (r.drawings || []).filter(d => d.beat === b.id).forEach(d => bits.push(`drawing at 0:${d.t.toFixed(1)}${d.note ? ': ' + d.note : ''} (sketch in project file)`));
     { const lt = lookText(s, b.id); if (lt) bits.push(lt.slice(3)); }
     if (bits.length) L.push(`${b.id} (${b.title}): ${bits.join(' · ')}`); });

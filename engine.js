@@ -133,9 +133,9 @@ export function createPreview(host, project, src, opts) {
   /* your Zoom/Pan keys replace Claude's camera inside the beats where you set them (blur / darkening kept) */
   function camsNow() {
     const keys = (project.review && project.review.cams) || []; if (!keys.length) return baseCams;
-    const inUser = t => all.some(b => t >= b.t0 && t < b.t1 && keys.some(k => k.t >= b.t0 && k.t < b.t1));
+    const inUser = t => all.some((b, i) => t >= b.t0 && (t < b.t1 || (i === all.length - 1 && t < b.t1 + 1e-3)) && keys.some(k => k.t >= b.t0 && k.t < b.t1));   // the last beat owns a key right on its end too
     const out = baseCams.filter(c => !inUser(c[0]));
-    keys.forEach(k => { const b = camAt(baseCams, k.t); out.push([k.t, k.s, k.x, b[3] || 0, b[4] || 0, k.ease === 'cut', k.ease === 'lin' ? '' : (typeof k.ease === 'string' && k.ease.startsWith('b:')) ? k.ease : 'e', k.y || 0]); });
+    keys.forEach(k => { const b = camAt(baseCams, k.t); out.push([k.t, k.s, k.x, b[3] || 0, b[4] || 0, k.ease === 'cut', k.ease === 'lin' ? '' : (typeof k.ease === 'string' && k.ease.startsWith('b:')) ? k.ease : 'e', k.y || 0, ...(k.z ? [1] : [])]); });   // [8] = a new zoom layer starts here (zoom.js)
     return out.sort((a, b) => a[0] - b[0]);
   }
   function applyMoves() { const mv = (project.review && project.review.moves) || {};
@@ -145,7 +145,8 @@ export function createPreview(host, project, src, opts) {
   let lt;
   /* the cut times inside this tab: Claude's cut beats, the Premiere cuts in media.cuts and your own S cuts */
   function camBounds() { const vs = (project.review && project.review.vcut && project.review.vcut.splits) || [], mc = (project.media && Array.isArray(project.media.cuts)) ? project.media.cuts.slice(1).map(c => c[0]) : [];
-    return [...new Set([...all.filter(b => b.cut).map(b => b.t0), ...mc, ...vs].map(x => Math.round(x * 1000) / 1000))].filter(x => x > 1e-6).sort((a, b) => a - b); }
+    const out = []; [...all.filter(b => b.cut).map(b => b.t0), ...mc, ...vs].forEach(x => { if (x > 1e-6 && !out.some(o => Math.abs(o - x) < 0.01)) out.push(x); });   // the exact beat time wins: rounded to 3 decimals, a key on the cut fell in the clip before
+    return out.sort((a, b) => a - b); }
   function render(t) {
     if (lt !== undefined && t < lt - 0.05) { ovs.forEach(([, d]) => d.classList.remove('on')); void el.offsetWidth; } lt = t;
     const c = camAt(camsNow(), t, camBounds());
