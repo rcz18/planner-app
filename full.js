@@ -3,7 +3,7 @@
    nothing is copied into it, nothing is rendered, Claude is never asked. Only the part on screen (and the next one, made
    ready ahead of time) is in the page, so it plays as light as one P tab. Parts that use the same video file share one
    <video>: it plays straight through their joins, with no seek and no gap in the sound. */
-import { createPreview } from './engine.js?v=17.36';
+import { createPreview } from './engine.js?v=17.37';
 
 const idle = window.requestIdleCallback ? f => requestIdleCallback(f, { timeout: 1500 }) : f => setTimeout(f, 200);
 const tc = (t, fps) => { const F = Math.round(fps), f = Math.round(Math.max(0, t) * fps), s = Math.floor(f / F); return [Math.floor(s / 60), s % 60, f % F].map(n => String(n).padStart(2, '0')).join(':'); };
@@ -30,7 +30,7 @@ export function createFull(host, bar, parts, opts = {}) {
   /* every cut of every part on one line: plan time g0–g1 plays source time s0–s1 of video v */
   parts.forEach((p, i) => { const cuts = (p.media && Array.isArray(p.media.cuts) && p.media.cuts.length) ? p.media.cuts : [[0, p.duration, 0, p.duration]];
     cuts.forEach(c => segs.push({ p: i, v: vidOf(p), g0: offs[i] + c[0], g1: offs[i] + c[1], s0: c[2], s1: c[3] })); });
-  const segAt = g => { for (let i = 0; i < segs.length; i++) if (g < segs[i].g1 - 1e-4) return i; return segs.length - 1; };
+  const segAt = g => { for (let i = 0; i < segs.length; i++) if (g < segs[i].g1 - 0.25 / FPS) return i; return segs.length - 1; };
   const src = g => { const s = segs[ix]; return s.s0 + Math.max(0, g - s.g0); };
   const now = () => { const s = segs[ix]; return Math.min(s.g1, Math.max(s.g0, s.g0 + (s.v.currentTime - s.s0))); };
 

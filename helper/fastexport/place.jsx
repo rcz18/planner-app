@@ -24,6 +24,7 @@ var NUM=function(k,i){return k[i];}, POS=function(k,i){return [k[i],k[i+1]];};
 try{
  step='find seq';
  var seq=findSeq(PL.seq);if(!seq)throw new Error('no sequence '+PL.seq);
+ TB=Number(seq.timebase);
  var st=seq.getSettings();S.push('SEQ '+st.videoFrameWidth+'x'+st.videoFrameHeight+' part '+A0+'-'+A1);
  if(st.videoFrameWidth!==PL.W||st.videoFrameHeight!==PL.H)throw new Error('sequence is '+st.videoFrameWidth+'x'+st.videoFrameHeight+', renders are '+PL.W+'x'+PL.H);
  app.project.openSequence(seq.sequenceID);app.enableQE();var qs=qe.project.getActiveSequence();
@@ -43,12 +44,13 @@ try{
  function pick(minT,a,b){var lo=minT;for(var p=0;p<placed.length;p++){if(placed[p][1]<b-0.005&&placed[p][2]>a+0.005&&placed[p][0]+1>lo)lo=placed[p][0]+1;}
   var t=lo;while(true){while(t>=seq.videoTracks.numTracks)addTrack();if(!overlaps(seq.videoTracks[t],a,b))return t;t++;}}
  function put(item,t,a,b,srcIn){var tr=seq.videoTracks[t];
-  if(srcIn!==null){item.setInPoint(srcIn,4);item.setOutPoint(srcIn+(b-a)+0.2,4);}
-  tr.overwriteClip(item,tm(a));if(srcIn!==null){try{item.clearInPoint();item.clearOutPoint();}catch(e){}}
+  var pad=overlaps(tr,b,b+0.2)?0:0.2; /* longer than its place would wipe the start of the next clip on this track */
+  if(srcIn!==null){item.setInPoint(srcIn,4);item.setOutPoint(srcIn+(b-a)+pad,4);}
+  tr.overwriteClip(item,tfr(a));if(srcIn!==null){try{item.clearInPoint();item.clearOutPoint();}catch(e){}}
   var c=findClipAt(tr,a);if(!c)throw new Error('not placed '+item.name+' at '+a);
   if(srcIn!==null&&Math.abs(c.inPoint.seconds-srcIn)>0.02){c.inPoint=tm(srcIn);c=findClipAt(tr,a);}
-  if(Math.abs(c.end.seconds-b)>0.01){c.end=tm(b);c=findClipAt(tr,a);}
-  placed.push([t,a,b]);return c;}
+  c=fixEnd(tr,a,b);
+  placed.push([t,a,b,c.name]);return c;}
  function qeItem(t,a){var qt=qs.getVideoTrackAt(t);for(var i=0;i<qt.numItems;i++){var x=qt.getItemAt(i);if(x&&String(x.type)==='Clip'){var s=-1;try{s=Number(x.start.secs);}catch(e){}if(Math.abs(s-a)<0.02)return x;}}return null;}
  function addFx(t,a,fx){var x=qeItem(t,a);if(!x)throw new Error('qe item not found V'+(t+1)+' at '+a);var ef=qe.project.getVideoEffectByName(fx);if(!ef)throw new Error('no effect '+fx);x.addVideoEffect(ef);var cl=findClipAt(seq.videoTracks[t],a);for(var i=0;i<cl.components.numItems;i++){if(String(cl.components[i].displayName)===fx)return cl.components[i];}return lastComp(cl);} /* a second effect is not listed last: look for its name */
  var bin=findBin(app.project.rootItem,'AI render');if(!bin)bin=app.project.rootItem.createBin('AI render');
@@ -137,6 +139,14 @@ try{
  step='audio check';
  var aud=0;for(var k=0;k<seq.audioTracks.numTracks;k++){var ca=seq.audioTracks[k].clips;for(var m=ca.numItems-1;m>=0;m--){var x=ca[m];if(x.start.seconds>=A0-0.01&&x.end.seconds<=A1+0.01){var mp='';try{mp=norm(x.projectItem.getMediaPath());}catch(e){}if(mp.indexOf('/downloads/')>=0||mp.indexOf('/ai render/')>=0){x.remove(false,false);aud++;}}}}
  if(aud)S.push('WARN removed '+aud+' stock/render audio clips');
+
+ step='edge check'; /* read back from Premiere: every clip ends exactly on its frame, and no picture ends or starts 1-3 frames beside an A-roll cut */
+ var sn=snapEnds(seq);if(sn[0].length)S.push('snapped to the frame: '+sn[0].length);for(var i=0;i<sn[1].length;i++)S.push('EDGE clip is off the frame grid: '+sn[1][i]);
+ var CF=[];for(var t=0;t<2&&t<seq.videoTracks.numTracks;t++){var cv=seq.videoTracks[t].clips;for(var m=0;m<cv.numItems;m++){CF.push(Math.round(Number(cv[m].start.ticks)/TB));CF.push(Math.round(Number(cv[m].end.ticks)/TB));}}
+ for(var p=0;p<placed.length;p++){var q=placed[p],y=clipFrom(seq.videoTracks[q[0]],q[1]);if(!y||offBy(y.end,q[2])!==0)S.push('EDGE clip does not end on its cut: V'+(q[0]+1)+' '+q[1].toFixed(3)+'-'+q[2].toFixed(3)+' '+q[3]);}
+ for(var i=0;i<PL.stock.length;i++){var K=PL.stock[i],E2=[Math.round(K.a*TPS/TB),Math.round(K.b*TPS/TB)];for(var z=0;z<2;z++){var on=0,near=0;for(var c=0;c<CF.length;c++){var df=E2[z]-CF[c];if(df===0)on=1;else if(Math.abs(df)<=3)near=df;}
+   for(var c=0;c<PL.stock.length&&near;c++){if(c!==i&&Math.round((z?PL.stock[c].a:PL.stock[c].b)*TPS/TB)===E2[z])on=1;} /* picture straight into the next picture: the A-roll cut is hidden */
+   if(near&&!on)S.push('EDGE picture '+K.k+' '+(z?'ends ':'starts ')+Math.abs(near)+' frame(s) '+(near>0?'after':'before')+' the cut in Premiere, at '+(z?K.b:K.a).toFixed(3));}}
 
  step='after';
  for(var t=1;t<seq.videoTracks.numTracks;t++){var cv=seq.videoTracks[t].clips;for(var m=0;m<cv.numItems;m++){var x=cv[m];if(x.start.seconds<A1-0.005&&x.end.seconds>A0+0.005){var mp='';try{mp=x.projectItem.getMediaPath();}catch(e){}S.push('AFTER V'+(t+1)+' '+x.start.seconds.toFixed(3)+'-'+x.end.seconds.toFixed(3)+' in '+x.inPoint.seconds.toFixed(3)+' '+x.name);}}}

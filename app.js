@@ -1,13 +1,13 @@
-import { createPreview, frameAR, joinGroups } from './engine.js?v=17.36';
-import { createTimeline, fmtTC } from './timeline.js?v=17.36';
-import { easeText } from './zoom.js?v=17.36';
-import { createFull } from './full.js?v=17.36';
-import { attachTools, wireMic } from './tools.js?v=17.36';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.36';
-import { wireRefs, refsText } from './refs.js?v=17.36';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.36';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.36';
-import { openProgress, sound, kindName } from './progress.js?v=17.36';
+import { createPreview, frameAR, joinGroups, pictureEdges } from './engine.js?v=17.37';
+import { createTimeline, fmtTC } from './timeline.js?v=17.37';
+import { easeText } from './zoom.js?v=17.37';
+import { createFull } from './full.js?v=17.37';
+import { attachTools, wireMic } from './tools.js?v=17.37';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.37';
+import { wireRefs, refsText } from './refs.js?v=17.37';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.37';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.37';
+import { openProgress, sound, kindName } from './progress.js?v=17.37';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -899,6 +899,8 @@ const EXPORT_MODES = { claude: 'Claude', local: 'Local' };
 const paintExportMode = () => { $('#renderBtn').textContent = '⬆ Export · ' + EXPORT_MODES[$('#exportMode').value]; };
 $('#exportMode').value = ccGet('planner.exportMode', EXPORT_MODES, 'claude'); paintExportMode();
 $('#exportMode').onchange = () => { ccSet('planner.exportMode', $('#exportMode').value); paintExportMode(); };
+/* v17.37: pictures that run 4-12 frames over a cut (1-3 frames are trimmed by themselves, see pictureEdges in engine.js) */
+const overCut = s => { const E = pictureEdges({ fps: s.fps || P.fps, duration: s.duration, beats: s.beats }); return s.beats.flatMap(b => b.els.filter(e => !e._del && !e.off).map(e => [e, E.span(e).warn]).filter(x => x[1]).map(([e, n]) => `“${e.label || b.title || b.id}” (${n} frames)`)); };
 /* one button: render this exact version and apply it to its Premiere sequence (no plan changes) */
 async function exportOne(all) {
   if (!P || !S) return false;
@@ -906,6 +908,7 @@ async function exportOne(all) {
   if (local && !(await helperPing())?.localExport) { status('Local export needs Planner Helper 1.7+ running on this computer. Pick Claude, or update the helper.'); return false; }
   const R = S.review, edits = Object.values(R.picks).filter(Boolean).length + Object.values(R.notes).filter(x => x && x.trim()).length + Object.keys(S.timeline).length + Object.keys(R.moves || {}).length + (R.cams || []).length + (R.drawings || []).length + ((R.general || '').trim() ? 1 : 0) + layerCount(R) + markCount(R);
   if (edits && !all && !(await ask(`${seqName()} has notes or edits that Claude hasn't done yet. Export ${S.version || 'this version'} as it is now (your notes are ignored)?`, 'Export as is', 'Cancel'))) return false;
+  const over = overCut(S); if (over.length && !(await ask(`${seqName()}: a picture stays on screen past the cut, over another shot: ${over.join(', ')}. Export anyway?`, 'Export anyway', 'Cancel, I will fix it'))) return false;
   const sent0 = S.review.sent; if (!local) markSent(S);
   const ok = await save({ kind: 'apply', sequence: S.id, at: new Date().toISOString(), summary: `Export ${seqName()} ${S.version || ''}: render exactly as it is in the planner and apply it to its Premiere sequence. No plan changes. RENDER SIZE: ${frameSizeText()}.${muteText(S)}${ownText(S)}${brollText(S)}` });
   if (!ok) { S.review.sent = sent0; return false; }

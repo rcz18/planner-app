@@ -512,5 +512,5 @@ html{--sar:1.7778}
 .zC{display:flex;gap:8px;align-items:center}.zB{width:120px;flex:none;touch-action:none}.zB rect{fill:#121215;stroke:#2c2c33}.zB polyline{fill:none;stroke:#4aa3ff;stroke-width:2}.zB line{stroke:#ffb070;stroke-width:1.5}.zB circle{fill:#ffb070;stroke:#1d1d21;cursor:ew-resize}
 .zC .kfIO{display:flex;align-items:center;gap:4px;color:#cfcfd8;margin:5px 0}.zC .kfIO input[type=range]{width:58px}.zR.none .zE,.zR.none .zC{opacity:.35;pointer-events:none}.zF{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
 @media(max-width:900px){.zEd{grid-template-columns:180px minmax(140px,1fr) 215px}.zB{width:90px}}
-/* v17.36: the zoom row stays in view under V1 */
+/* v17.37: the zoom row stays in view under V1 */
 .thd.trC,.tlLane.trC{position:sticky;bottom:0;z-index:6;background:#24242a;border-top:1px solid #4a4a55}

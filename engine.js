@@ -16,6 +16,21 @@ export function frameAR(p) {
   let r = 16 / 9; for (const m of String(p.css || '').matchAll(/\.frame\s*\{[^}]*?aspect-ratio\s*:\s*([\d.]+)\s*\/\s*([\d.]+)/g)) if (+m[2]) r = m[1] / m[2];
   return r;
 }
+/* v17.37: no picture stays on screen past a cut, not even one frame (Renz's most hated mistake). A layer is shown by whole frames: a time
+   rounded to 4 decimals ("out" 4.3377 for a cut at 4.33767) kept the old shot's picture on the first frame of the next shot. A picture that
+   runs 1-3 frames over a cut is an accident: it ends (or starts) on the cut. 4-12 frames = warn, the app asks before Export. Longer = meant.
+   export_fast.py (trim_pictures) does the same for the clips that go to Premiere: keep the two alike. */
+export const realFps = f => ({ 23.976: 24000 / 1001, 29.97: 30000 / 1001, 59.94: 60000 / 1001 })[+(+f || 30).toFixed(3)] || +f || 30;
+export const isPicture = e => !!e.broll || /<img|<video|url\(/.test(e.html || '');
+export function pictureEdges(seq) {
+  const F = realFps(seq.fps), fr = x => Math.round(x * F), N = fr(seq.duration), cuts = [...new Set([...seq.beats.filter(b => b.cut).map(b => fr(b.t0)), N])].filter(c => c > 0).sort((a, b) => a - b);
+  function span(e) { let a = fr(e.in), z = fr(e.out), cutBy = 0, warn = 0;
+    if (isPicture(e)) for (const c of cuts) if (a < c && c < z) { const over = z - c, early = c - a;
+      if (over <= 3) { z = c; cutBy = over; } else if (early <= 3) { a = c; cutBy = early; } else if (c < N && Math.min(over, early) <= 12) warn = Math.min(over, early); }
+    return { a, z: Math.min(z, Math.max(N, a + 1)), cutBy, warn }; }
+  return { F, N, cuts, span, frameAt: t => Math.floor(t * F + 0.05) };
+}
+
 /* a canvas / picture size for that frame: the long side is L */
 export const frameWH = (ar, L = 960) => ar >= 1 ? [L, Math.round(L / ar)] : [Math.round(L * ar), L];
 /* v17.17: ease curves. A key's [6] is how the camera gets to it: 'e' smooth, '' linear, 'b:x1,x2' = cubic-bezier(x1,0,x2,1) (Motion-style presets) */
@@ -103,6 +118,8 @@ export function createPreview(host, project, src, opts) {
   const el = document.createElement('div'); el.className = 'frame'; el.id = 'frame-all'; root.appendChild(el);
 
   const FPSRC = project.fps || 30, DUR = project.duration;
+  const edges = pictureEdges({ fps: FPSRC, duration: DUR, beats: project.beats }), spans = new Map();
+  const shown = (e, t) => { const k = e.in + '|' + e.out; let s = spans.get(e); if (!s || s.k !== k) spans.set(e, s = { k, ...edges.span(e) }); const f = edges.frameAt(t); return !offOf(e) && f >= s.a && f < s.z; };
   const all = project.beats; all.forEach(b => b.els.forEach((e, i) => { e._k = e._uid ? 'u:' + e._uid : b.id + ':' + i; }));
   /* layer order (back → front) the user set on the timeline; new layers go on top */
   const ORDER = ((project.review && project.review.layers && project.review.layers.order) || []);
@@ -156,17 +173,17 @@ export function createPreview(host, project, src, opts) {
     scrim.style.opacity = c[4] || 0; all.flatMap(x => x.fx || []).forEach(f => el.classList.toggle('fx-' + f[2], t >= f[0] && t < f[1]));
     if (sbg) { const sc = scs.find(b => t >= b.scene.t0 && t < b.scene.t1); sbg.classList.toggle('on', !!sc); sbg.classList.toggle('noperson', !!sc && sc.scene.person === false); pc.classList.toggle('on', !!sc && sc.scene.person !== false);
       if (sc && sc.scene.person !== false) { try { pctx.globalCompositeOperation = 'source-over'; pctx.clearRect(0, 0, 640, 360); pctx.drawImage(v, 0, 0, 640, 360); const m = sc.scene; if (m.alpha) { const i = Math.max(0, Math.min(m.n - 1, Math.round(t * FPSRC) - m.f0)); pctx.globalCompositeOperation = 'destination-in'; pctx.drawImage(m.alpha, (i % m.cols) * m.w, Math.floor(i / m.cols) * m.h, m.w, m.h, 0, 0, 640, 360); pctx.globalCompositeOperation = 'source-over'; } } catch (err) {} } }
-    ovs.forEach(([e, d]) => { d.classList.toggle('on', !offOf(e) && t >= e.in && t < e.out); if (e.fly !== undefined) d.classList.toggle('flying', t >= e.fly);
+    ovs.forEach(([e, d]) => { d.classList.toggle('on', shown(e, t)); if (e.fly !== undefined) d.classList.toggle('flying', t >= e.fly);
       d.querySelectorAll('[data-glow]').forEach(g => g.classList.toggle('glow', t >= +g.dataset.glow)); d.querySelectorAll('[data-show]').forEach(g => g.classList.toggle('show', t >= +g.dataset.show)); });
     syncAnims(t);
     syncBroll(t);
-    threes.forEach(r => { const on = !offOf(r.e) && t >= r.e.in && t < r.e.out; r.cv.style.visibility = on ? '' : 'hidden';   // a 3D layer never stays on screen outside its time, even if the plan's CSS forgets to hide it
+    threes.forEach(r => { const on = shown(r.e, t); r.cv.style.visibility = on ? '' : 'hidden';   // a 3D layer never stays on screen outside its time, even if the plan's CSS forgets to hide it
       if (r.inst && on) { try { r.inst.render(t - r.e.in, t); } catch (err) {} } });
   }
   /* B-roll clips follow the plan time: play with the main video, freeze on the playhead when paused */
-  function syncBroll(t) { brolls.forEach(r => { const vb = r.vb, e = r.e, on = !offOf(e) && t >= e.in && t < e.out;
+  function syncBroll(t) { brolls.forEach(r => { const vb = r.vb, e = r.e, on = shown(e, t);
     if (!on) { if (!vb.paused) vb.pause(); return; } if (vb.readyState < 1) return;
-    const rate = +r.b.speed || 1, D = vb.duration || 1e9; let want = (+r.b.at || 0) + (t - e.in) * rate; if (want > D - 0.04) want = r.b.loop ? want % D : D - 0.04;
+    const rate = +r.b.speed || 1, D = vb.duration || 1e9; let want = (+r.b.at || 0) + Math.max(0, t - e.in) * rate; if (want > D - 0.04) want = r.b.loop ? want % D : D - 0.04;
     vb.playbackRate = rate;
     if (!v.paused) { if (vb.paused) { vb.currentTime = want; vb.play().catch(() => {}); } else if (Math.abs(vb.currentTime - want) > 0.25) vb.currentTime = want; }
     else { if (!vb.paused) vb.pause(); if (Math.abs(vb.currentTime - want) > 0.03) vb.currentTime = want; } }); }

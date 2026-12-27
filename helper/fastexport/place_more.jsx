@@ -14,6 +14,7 @@ function setP(prop,k0,v,keys,idx,two){if(!prop)return 'none';
 try{
  step='find seq';
  var seq=findSeq(SP.seq);if(!seq)throw new Error('no sequence '+SP.seq);
+ TB=Number(seq.timebase);
  app.project.openSequence(seq.sequenceID);app.enableQE();var qs=qe.project.getActiveSequence();
  var bin=findBin(app.project.rootItem,SP.bin||'AI render');if(!bin)bin=app.project.rootItem.createBin(SP.bin||'AI render');
  var sbin=findBin(app.project.rootItem,'Stock');if(!sbin)sbin=app.project.rootItem.createBin('Stock');
@@ -36,11 +37,13 @@ try{
   var t=lo;if(K.samePrev&&placed.length&&!overlaps(seq.videoTracks[placed[placed.length-1][0]],a,b))t=placed[placed.length-1][0];
   else{while(true){while(t>=seq.videoTracks.numTracks)addTrack();if(!overlaps(seq.videoTracks[t],a,b))break;t++;}}
   var tr=seq.videoTracks[t];
-  if(!isStill){it.setInPoint(src,4);it.setOutPoint(src+(b-a)+0.2,4);}
-  tr.overwriteClip(it,tm(a));if(!isStill){try{it.clearInPoint();it.clearOutPoint();}catch(e){}}
+  /* the piece goes in at its own length: a still is 5 s by default and wiped what was already on the track after it (24 Dec 2026) */
+  var pad=overlaps(tr,b,b+0.2)?0:0.2,oi=0,oo=0;
+  if(!isStill){it.setInPoint(src,4);it.setOutPoint(src+(b-a)+pad,4);}else{oi=it.getInPoint().seconds;oo=it.getOutPoint().seconds;it.setInPoint(0,4);it.setOutPoint(Math.max(0.05,b-a),4);}
+  tr.overwriteClip(it,tfr(a));if(!isStill){try{it.clearInPoint();it.clearOutPoint();}catch(e){}}else{it.setInPoint(oi,4);it.setOutPoint(oo,4);}
   var c=findClipAt(tr,a);if(!c)throw new Error('not placed');
   if(!isStill&&Math.abs(c.inPoint.seconds-src)>0.02){c.inPoint=tm(src);c=findClipAt(tr,a);}
-  if(Math.abs(c.end.seconds-b)>0.01){c.end=tm(b);c=findClipAt(tr,a);}
+  c=fixEnd(tr,a,b);if(offBy(c.end,b)!==0)throw new Error('does not end on its frame: '+b);
   placed.push([t,a,b]);
   var k0=c.inPoint.seconds,r='V'+(t+1)+' '+a.toFixed(3)+'-'+b.toFixed(3)+' in '+c.inPoint.seconds.toFixed(3)+(rm?' (replaced '+rm+')':'')+' '+c.name;
   if(K.scale!==undefined||K.keys)r+=' scale '+setP(getProp(c,'Motion','Scale'),k0,+K.scale,K.keys,1,false);
@@ -52,6 +55,7 @@ try{
    if(E.set){for(var pn in E.set){for(var j=0;j<comp.properties.numItems;j++){if(String(comp.properties[j].displayName)===pn){comp.properties[j].setValue(E.set[pn],1);r+=' '+pn+'='+E.set[pn];}}}}}}
   S.push(r);
  }
+ step='edge check';var sn=snapEnds(seq);if(sn[0].length)S.push('snapped to the frame: '+sn[0].length);for(var i=0;i<sn[1].length;i++)S.push('EDGE clip is off the frame grid: '+sn[1][i]);
  step='audio check';
  var aud=0;for(var k=0;k<seq.audioTracks.numTracks;k++){var ca=seq.audioTracks[k].clips;for(var m=ca.numItems-1;m>=0;m--){var x=ca[m];var mp='';try{mp=norm(x.projectItem.getMediaPath());}catch(e){}if(mp.indexOf('/downloads/')>=0||mp.indexOf('/ai render/')>=0){for(var n2=0;n2<SP.items.length;n2++){if(norm(new File(SP.items[n2].file).fsName)===mp&&x.start.seconds>=+SP.items[n2].a-0.01&&x.end.seconds<=+SP.items[n2].b+0.01){x.remove(false,false);aud++;break;}}}}}
  if(aud)S.push('WARN removed '+aud+' audio clips of placed files');

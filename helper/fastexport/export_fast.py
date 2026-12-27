@@ -119,6 +119,18 @@ JSX_LIB = r"""
 var BS=String.fromCharCode(92), TPS=254016000000;
 function norm(p){return String(p||'').split(BS).join('/').toLowerCase();}
 function tm(s){var t=new Time();t.ticks=String(Math.round(s*TPS));return t;}
+/* frame-exact times (28 Dec 2026): a clip end 0.002 of a frame past the cut shows one whole frame of the old picture over the next shot */
+var TB=1;
+function tfr(s){var t=new Time();t.ticks=String(Math.round(s*TPS/TB)*TB);return t;}
+function offBy(x,s){return Number(x.ticks)-Math.round(s*TPS/TB)*TB;}
+function clipFrom(tr,s){for(var c=0;c<tr.clips.numItems;c++){if(Math.abs(tr.clips[c].start.seconds-s)<0.02)return tr.clips[c];}return null;}
+function fixEnd(tr,s,b){for(var n=0;n<3;n++){var c=clipFrom(tr,s);if(!c||offBy(c.end,b)===0)return c;c.end=tfr(b);}return clipFrom(tr,s);}
+/* every render / stock clip of the sequence whose end is a hair off the frame grid goes back on it. Returns [fixed, still off] */
+function snapEnds(seq){var fixed=[],bad=[];for(var t=1;t<seq.videoTracks.numTracks;t++){var tr=seq.videoTracks[t];for(var c=0;c<tr.clips.numItems;c++){var x=tr.clips[c],mp='';try{mp=norm(x.projectItem.getMediaPath());}catch(e){}
+  if(mp.indexOf('/ai render/')<0&&mp.indexOf('/downloads/')<0&&String(x.name).indexOf(' Claude - ')<0)continue;
+  var d=offBy(x.end,x.end.seconds)/TB,a=offBy(x.start,x.start.seconds)/TB,L='V'+(t+1)+' '+x.start.seconds.toFixed(4)+'-'+x.end.seconds.toFixed(4)+' '+x.name;
+  if(d!==0&&Math.abs(d)<0.1){var s0=x.start.seconds,e0=x.end.seconds;var y=fixEnd(tr,s0,e0);if(y&&offBy(y.end,e0)===0)fixed.push(L);else bad.push(L);}else if(d!==0)bad.push(L);
+  if(a!==0)bad.push('start '+L);}}return [fixed,bad];}
 function findSeq(n){for(var i=0;i<app.project.sequences.numSequences;i++){if(String(app.project.sequences[i].name)===n)return app.project.sequences[i];}return null;}
 function findByPath(item,path){var w=norm(path);for(var i=0;i<item.children.numItems;i++){var c=item.children[i];if(c.type===ProjectItemType.BIN){var r=findByPath(c,path);if(r)return r;}else{try{if(norm(c.getMediaPath())===w)return c;}catch(e){}}}return null;}
 function findByName(item,name){for(var i=0;i<item.children.numItems;i++){var c=item.children[i];if(c.type===ProjectItemType.BIN){var r=findByName(c,name);if(r)return r;}else if(String(c.name)===name)return c;}return null;}
@@ -168,6 +180,36 @@ try{{await pv.ready3d();}}catch(e){{console.log('3d',e)}} window.ready=true;
                 for a in e['broll'].get('alts') or []:
                     a['thumb'] = ''
     (rend / 'seq.json').write_text(json.dumps(h), encoding='utf-8')
+
+
+def real_fps(f):
+    return {23.976: 24000 / 1001, 29.97: 30000 / 1001, 59.94: 60000 / 1001}.get(round(float(f), 3), float(f))
+
+
+def trim_pictures(s, fps):
+    """no picture runs over a cut, not even one frame: the same rule as pictureEdges in engine.js (keep the two alike).
+    1-3 frames over = it ends / starts on the cut. Returns what was trimmed."""
+    F, out = real_fps(fps), []
+    fr = lambda x: int(math.floor(float(x) * F + 0.5))
+    N = fr(s.get('duration'))
+    cuts = sorted({fr(b['t0']) for b in s.get('beats', []) if b.get('cut') and fr(b['t0']) > 0} | {N})
+    for b in s.get('beats', []):
+        for e in b.get('els', []):
+            a, z = fr(e.get('in', 0)), fr(e.get('out', 0))
+            a0, z0 = a, z
+            if e.get('broll') or re.search(r'<img|<video|url\(', e.get('html') or ''):
+                for c in cuts:
+                    if a < c < z:
+                        if z - c <= 3:
+                            z = c
+                        elif c - a <= 3:
+                            a = c
+            z = min(z, max(N, a + 1))
+            if (a, z) != (a0, z0) or e.get('broll'):   # stock goes to Premiere by these times: always whole frames
+                e['in'], e['out'] = round(a / F, 5), round(z / F, 5)
+            if (a, z) != (a0, z0):
+                out.append(f"{e.get('label') or b.get('id')}: {abs(z0 - z) + abs(a - a0)} frame(s)")
+    return out
 
 
 def active_frames(s, group, N, fps):
@@ -464,6 +506,9 @@ def main():
     rend = work / 'rend'
     if work.exists():
         shutil.rmtree(work, ignore_errors=True)
+    trimmed = trim_pictures(s, fps)
+    if trimmed:
+        prog(9, 'Trimmed at the cut: ' + ', '.join(trimmed)[:140])
     stock_backdrops_under(s)
     prepare(P, s, rend, find_repo(), LW)
     dst = (work / 'final') if no_place else (root / 'Assets' / 'AI render')
@@ -693,6 +738,9 @@ def main():
     if r is None:
         raise RuntimeError('Premiere did not answer the place job (it stays queued in _apply and runs when the Claude Apply panel opens)')
     (work / 'place_result.txt').write_text(r, encoding='utf-8')
+    for l in r.splitlines():   # the last check, read back from Premiere: a picture must not run over a cut
+        if l.startswith('EDGE'):
+            needs.append(l[5:])
     if 'NO_ADJ' in r:
         needs.append('walang adjustment layer sa Premiere project na ito, kaya walang zoom: gumawa ng isa (File > New > Adjustment Layer) at i-export ulit')
     if 'ERROR' in r or 'NEED_ADJ' in r:
