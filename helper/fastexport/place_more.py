@@ -26,6 +26,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import export_fast as E
+import open_premiere
 
 sp = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
 items = []
@@ -43,6 +44,11 @@ for it in sp['items']:
             p['keys'] = [[k[0] - (edges[i] - float(it['a']))] + k[1:] for k in it['keys']]
         items.append(p)
 spec = dict(sp, items=items)
+try:
+    open_premiere.ensure(sp['project'], sp['seq'], print)   # opens Premiere on the right project when needed
+except RuntimeError as e:
+    print('ERROR', e)
+    sys.exit(3)
 r = E.apply_job(Path(sp['project']), 'place_more', E.JSX_LIB + (HERE / 'place_more.jsx').read_text(encoding='utf-8').replace('__SPEC__', json.dumps(spec)), wait=300)
 if r is None:
     print('Premiere did not answer (is the Claude Apply panel open?)')

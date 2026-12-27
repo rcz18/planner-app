@@ -2,7 +2,7 @@
    A layer is a stretch of one clip where the camera is not at 100% / centered: an in point, an out point and its own keyframes.
    Outside every layer the picture is at 100%. Nothing new is saved: layers are read from the camera keys (parseZooms) and written
    back as camera keys (writeZooms), so Revise, Export and older projects keep working. */
-import { camAt, bezEase } from './engine.js?v=17.35';
+import { camAt, bezEase } from './engine.js?v=17.36';
 
 export const FPS = 30, F = 1 / FPS, EPS = 0.5 / FPS;
 /* 4 decimals, like the beat and cut times in the plan: with 3, a key on the cut at 9.3844 s became 9.384 s and landed in the clip before */

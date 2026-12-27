@@ -1,13 +1,13 @@
-import { createPreview, frameAR, joinGroups } from './engine.js?v=17.35';
-import { createTimeline, fmtTC } from './timeline.js?v=17.35';
-import { easeText } from './zoom.js?v=17.35';
-import { createFull } from './full.js?v=17.35';
-import { attachTools, wireMic } from './tools.js?v=17.35';
-import { openBrand, brandText, brandCount } from './brand.js?v=17.35';
-import { wireRefs, refsText } from './refs.js?v=17.35';
-import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.35';
-import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.35';
-import { openProgress, sound, kindName } from './progress.js?v=17.35';
+import { createPreview, frameAR, joinGroups } from './engine.js?v=17.36';
+import { createTimeline, fmtTC } from './timeline.js?v=17.36';
+import { easeText } from './zoom.js?v=17.36';
+import { createFull } from './full.js?v=17.36';
+import { attachTools, wireMic } from './tools.js?v=17.36';
+import { openBrand, brandText, brandCount } from './brand.js?v=17.36';
+import { wireRefs, refsText } from './refs.js?v=17.36';
+import { openDirect, directOf, directText, lookText, directCount } from './direct.js?v=17.36';
+import { openIdeas, ideaText, ideaBeats } from './ideas.js?v=17.36';
+import { openProgress, sound, kindName } from './progress.js?v=17.36';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -919,14 +919,14 @@ async function exportOne(all) {
     jobs[key] = { ...(jobs[key] || {}), seq: name, step: 'Local export: waiting', state: 'waiting' };
     const m = await dispatch(line, [name], { local: true });
     if (m !== 'code') delete jobs[key];
-    $('#sendMsg').innerHTML = m === 'code' ? `Local export for <b>${esc(name)}</b> started ✓ No Claude, no credits. Keep Premiere open with the Claude Apply panel.` : 'Local export did not start.';
+    $('#sendMsg').innerHTML = m === 'code' ? `Local export for <b>${esc(name)}</b> started ✓ No Claude, no credits. Premiere opens by itself on the right project.` : 'Local export did not start.';
     paintTabs(); pollSoon(); return m === 'code';
   }
   /* Export goes to Claude Code on this computer (Planner Helper) like Revise; without the helper it is copied for the Claude chat */
   const mode = await dispatch(line, [seqName()]);
   if (mode !== 'code') jobs[seqName().toLowerCase()].step = 'Paste the line in the Claude chat';
   const nb = brollList(S).length;
-  $('#sendMsg').innerHTML = `Export for <b>${esc(seqName())} ${esc(S.version || '')}</b> saved ✓ ` + sentText(mode, line, `Keep Premiere open with the Claude Apply panel.${nb ? ` Claude downloads ${nb} stock clip${nb > 1 ? 's' : ''} straight into Downloads (no clicks for you) and places ${nb > 1 ? 'them' : 'it'} on ${nb > 1 ? 'their' : 'its'} own track${nb > 1 ? 's' : ''}.` : ''}`);
+  $('#sendMsg').innerHTML = `Export for <b>${esc(seqName())} ${esc(S.version || '')}</b> saved ✓ ` + sentText(mode, line, `Premiere opens by itself on the right project.${nb ? ` Claude downloads ${nb} stock clip${nb > 1 ? 's' : ''} straight into Downloads (no clicks for you) and places ${nb > 1 ? 'them' : 'it'} on ${nb > 1 ? 'their' : 'its'} own track${nb > 1 ? 's' : ''}.` : ''}`);
   status(mode === 'code' ? 'Claude Code is exporting ' + seqName() : mode === 'copied' ? 'Copied: ' + line : 'Saved');
   paintTabs(); pollSoon(); return true;
 }
@@ -940,7 +940,7 @@ $('#exportAllBtn').onclick = async () => {
   if (!(await ask(`Export all ${parts.length} parts (${nm(parts[0])}–${nm(parts[parts.length - 1])}) with ${local ? 'Local (no credits)' : 'Claude'}? Each part is rendered as it is now and put on its Premiere sequence.${open.length ? ' Notes or edits not done yet are ignored in: ' + open.join(', ') + '.' : ''}`, 'Export all parts', 'Cancel'))) return;
   btn.disabled = true; let n = 0;
   try { for (const s of parts) { await switchSeq(s.id); if (S !== s) break; if (await exportOne(true)) n++; else break; } } finally { btn.disabled = false; }
-  await switchSeq(back); $('#sendMsg').textContent = ''; status(n === parts.length ? `Export all parts: ${n} parts are in line ✓ Keep Premiere open with the Claude Apply panel.` : `Export all parts stopped: ${n} of ${parts.length} parts are in line.`);
+  await switchSeq(back); $('#sendMsg').textContent = ''; status(n === parts.length ? `Export all parts: ${n} parts are in line ✓ Premiere opens by itself on the right project.` : `Export all parts stopped: ${n} of ${parts.length} parts are in line.`);
 };
 
 

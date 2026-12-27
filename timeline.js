@@ -1,9 +1,9 @@
 /* Premiere-style timeline: ruler, beats, words, V tracks (text / animation / scene), V1 video,
    zoom adjustment layers and A1 audio. Drag a clip to move it, drag its edges to trim. */
-import { offOf, brollNow, loadClip, joinGroups } from './engine.js?v=17.35';
-import { zoomTrack } from './zoom.js?v=17.35';
-import { wireMic } from './tools.js?v=17.35';
-import { openStockView } from './stockview.js?v=17.35';
+import { offOf, brollNow, loadClip, joinGroups } from './engine.js?v=17.36';
+import { zoomTrack } from './zoom.js?v=17.36';
+import { wireMic } from './tools.js?v=17.36';
+import { openStockView } from './stockview.js?v=17.36';
 const FPS = 30;
 export const fmtTC = t => { t = Math.max(0, t); const f = Math.round(t * FPS), s = Math.floor(f / FPS), fr = f % FPS; return '00:00:' + String(s).padStart(2, '0') + ':' + String(fr).padStart(2, '0'); };
 const fmtS = t => t.toFixed(2) + ' s';

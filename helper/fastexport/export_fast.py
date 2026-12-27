@@ -21,6 +21,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import open_premiere
 REPO_CANDIDATES = [Path.home() / 'planner-app-src' / 'repo']
 ADJ_ITEM = 'Claude Camera Adjustment'
 
@@ -434,6 +436,10 @@ def main():
     aw, ah = probe(root / vid) if vid else (0, 0)
     W, H = (0, 0)
     if pseq and not no_place:
+        def opening(t):
+            prog(3, t)
+            status(planner, P, seqn, 3, t)
+        open_premiere.ensure(root, pseq, opening)   # Premiere closed, or on another project: open the right one first
         prog(4, 'Asking Premiere for the sequence size')
         ps = premiere_size(root, pseq)
         if ps is None:
@@ -682,6 +688,7 @@ def main():
     # 6. place
     prog(85, 'Placing in Premiere')
     status(planner, P, seqn, 85, 'Fast export: placing in Premiere')
+    open_premiere.ensure(root, pseq, lambda t: prog(85, t))   # closed or switched while it was rendering
     r = apply_job(root, f'fast_place_{seqn}', JSX_LIB + (HERE / 'place.jsx').read_text(encoding='utf-8').replace('__PLAN__', json.dumps(plan)), wait=300)
     if r is None:
         raise RuntimeError('Premiere did not answer the place job (it stays queued in _apply and runs when the Claude Apply panel opens)')
